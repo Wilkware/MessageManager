@@ -1,0 +1,2 @@
+# MessageManager
+Symcon Modul
