@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+################################################################################
+# Script:   System.Dashboard.ips.php
+# Version:  8.5.20261204
+# Author:   Heiko Wilknitz (@Pitti)
+#           Original von Horst (12.11.2010)
+#           Angepasst für RasPi lueralba (31.3.2015)
+#
+# Meldungsanzeige in der Visualisierung!
+#
+# EXCERPT for the tests of the Message Manager: header, function heads and the
+# WebHook call of the tile, bodies left out.
+################################################################################
+
+defined('WWX_FUNCTIONS') || die('Global function library not available!');
+
+function RemoveAllMessages()
+{
+}
+
+function RemoveTypes($type)
+{
+}
+
+function RemoveMessage($number)
+{
+}
+
+function RemoveKey(string $key)
+{
+}
+
+function AddMessage($text, $expires, $removable, $type, $image, $timestamp, $open, $key = '', $push = false)
+{
+}
+
+function FindNumberByKey(array $data, string $key): int
+{
+}
+
+function RenderMessages(array $messages): void
+{
+    $js = <<<'JS'
+(function () {
+    const root = document.currentScript.parentNode.querySelector('.mc-l');
+    if (!root) return;
+    function hook(q) { fetch('/hook/msg?ts=' + Date.now() + '&' + q, {cache: 'no-cache'}); }
+})();
+JS;
+}
+
+function Install()
+{
+}

@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="de">
+
+<head>
+    <title>Message Manager</title>
+    <meta charset="UTF-8" />
+    <script src="/icons.js" crossorigin="anonymous"></script>
+    <style>
+        /* Theme variables of the visualization: --accent-color, --content-color, --card-color, */
+        /* from 9.1 also --on-accent-color, --error-color, ...                                  */
+        /* Margins of the tile: --margin-top, --margin-side, --margin-bottom (URL parameters)   */
+
+        :root {
+            --control-dim: color-mix(in srgb, var(--accent-color) 12%, transparent);
+            --control-hover: color-mix(in srgb, var(--accent-color) 22%, transparent);
+            --control-text: var(--accent-color);
+            --control-active: var(--accent-color);
+            --control-active-text: var(--on-accent-color, #ffffff);
+            --control-radius: 5px;
+
+            /* Palette and roles (fixed meaning of the message types, same values as Visu Toolkit) */
+            --wwx-red: #F35A2C;
+            --wwx-yellow: #FFC107;
+            --wwx-orange: #FF9800;
+            --wwx-blue: #11A0F3;
+            --wwx-green: #58A906;
+            --wwx-violet: #8619E6;
+            --wwx-error: var(--wwx-red);
+            --wwx-warning: var(--wwx-yellow);
+            --wwx-event: var(--wwx-orange);
+            --wwx-task: var(--wwx-blue);
+            --wwx-info: var(--wwx-green);
+            --wwx-all: var(--wwx-violet);
+            --wwx-ok: var(--wwx-green);
+
+            /* Text in type colors: dark theme as is, light theme darker (see #root.light) */
+            --mix: 60%;
+            --typ: 0%;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: color-mix(in srgb, var(--content-color) 25%, transparent);
+            border-radius: 5px;
+        }
+
+        #root {
+            position: absolute;
+            inset: 0;
+            padding: var(--margin-top) var(--margin-side) var(--margin-bottom);
+            display: flex;
+            flex-direction: column;
+            color: var(--content-color);
+            font-size: 12px;
+            line-height: 1.35;
+        }
+
+        #root.light {
+            --mix: 45%;
+            --typ: 34%;
+        }
+
+        /* ---- Module specific styles ------------------------------------------------------ */
+
+        button {
+            font: inherit;
+            border: 0;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        button:focus-visible,
+        [role=button]:focus-visible {
+            outline: 2px solid var(--content-color);
+            outline-offset: -2px;
+        }
+
+        svg {
+            width: 16px;
+            height: 16px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.7;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            display: block;
+        }
+
+        .in {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Filter */
+        /* Same as wwx-bar > div / wwx-badge of Visu Toolkit: spans (a button centers its text differently) */
+        .bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 2px;
+            padding-bottom: 6px;
+        }
+
+        .f {
+            display: inline-block;
+            margin: 1px 4px 1px 0;
+            font-size: 11px;
+            font-weight: 600;
+            /* Same as wwx-badge (inherits 'normal' there), not the 1.35 of #root */
+            line-height: normal;
+            text-align: center;
+            white-space: nowrap;
+            cursor: pointer;
+            user-select: none;
+            -webkit-user-select: none;
+            /* text 1px lower than wwx-badge (1px 8px), same height: Poppins looks pressed to the top edge otherwise */
+            padding: 2px 8px 0;
+            border-radius: var(--control-radius);
+            background: var(--t);
+            color: oklch(from var(--t) clamp(.25, (var(--wwx-contrast-l, .72) - l) * 1000, 1) 0 0);
+        }
+
+        .f.tint {
+            font-weight: 500;
+            background: color-mix(in srgb, var(--t) 16%, transparent);
+            color: color-mix(in srgb, var(--t) var(--mix), var(--content-color));
+        }
+
+        .f.tint:hover {
+            background: color-mix(in srgb, var(--t) 24%, transparent);
+        }
+
+        /* List */
+        /* Only as high as needed, the footer follows directly (sticky footer like wwx-foot of Visu Toolkit) */
+        .list {
+            flex: 0 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: none;
+            min-height: 44px;
+            padding: 5px 8px;
+            border-radius: 8px;
+            background: color-mix(in srgb, var(--content-color) 3%, transparent);
+        }
+
+        .ico {
+            flex: none;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            padding: 0;
+            font-size: 15px;
+            color: var(--c);
+            background: color-mix(in srgb, var(--c) 15%, transparent);
+        }
+
+        button.ico:hover {
+            background: color-mix(in srgb, var(--c) 30%, transparent);
+            box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, transparent);
+        }
+
+        .main {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .line {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+        }
+
+        .txt {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .tap {
+            cursor: pointer;
+        }
+
+        .open .txt,
+        .open .sub {
+            white-space: normal;
+        }
+
+        .x {
+            flex: none;
+            font-size: 10px;
+            font-weight: 600;
+            padding: 0 6px;
+            border-radius: 4px;
+            background: color-mix(in srgb, var(--c) 18%, transparent);
+            color: color-mix(in srgb, var(--c) var(--mix), var(--content-color));
+        }
+
+        .sub {
+            font-size: 10px;
+            color: color-mix(in srgb, var(--content-color) 55%, transparent);
+        }
+
+        .main .sub {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .typ {
+            color: color-mix(in srgb, var(--c), #000 var(--typ));
+        }
+
+        .b {
+            flex: none;
+            height: 26px;
+            padding: 0 7px;
+            border-radius: 6px;
+            display: inline-grid;
+            place-items: center;
+            font-size: 11px;
+            color: var(--control-text);
+            background: var(--control-dim);
+        }
+
+        .b:hover:not(:disabled) {
+            background: var(--control-hover);
+        }
+
+        .b:disabled {
+            opacity: .4;
+            cursor: default;
+        }
+
+        .b.q {
+            color: color-mix(in srgb, var(--content-color) 70%, transparent);
+            background: color-mix(in srgb, var(--content-color) 8%, transparent);
+        }
+
+        .b.q:hover {
+            background: color-mix(in srgb, var(--content-color) 14%, transparent);
+        }
+
+        .b svg {
+            width: 14px;
+            height: 14px;
+        }
+
+        .ok svg {
+            stroke-width: 2.4;
+        }
+
+        .auto {
+            flex: none;
+            font-size: 10px;
+            opacity: .4;
+        }
+
+        .pick {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            flex: 1;
+            align-items: center;
+        }
+
+        /* Footer, head of the snoozed view */
+        /* Same look as wwx-foot / wwx-time of Visu Toolkit */
+        .foot {
+            flex: none;
+            padding: 4px 0 0 8px;
+            font-size: 10px;
+            text-align: right;
+            color: color-mix(in srgb, var(--content-color) 45%, transparent);
+        }
+
+        .foot button {
+            background: none;
+            padding: 4px 0 4px 2px;
+            color: var(--accent-color);
+            font-weight: 500;
+        }
+
+        .foot button:hover {
+            text-decoration: underline;
+        }
+
+        .hd {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-bottom: 5px;
+            font-weight: 500;
+        }
+
+        /* Empty list and small tile */
+        .mid {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            text-align: center;
+        }
+
+        .mid .ico {
+            width: 46px;
+            height: 46px;
+            font-size: 22px;
+        }
+
+        .mid .ico svg {
+            width: 23px;
+            height: 23px;
+        }
+
+        /* Inline icons { w, h, d } in the size of the Font Awesome icons */
+        .ico svg.fa {
+            width: auto;
+            height: 1em;
+            max-width: 1.25em;
+            fill: currentColor;
+            stroke: none;
+        }
+
+        .n {
+            font-size: 22px;
+            font-weight: 700;
+            line-height: 1;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root">
+    </div>
+
+    <script>
+        /* ---- Limits (to be evaluated in the everyday test, kept in one place) ------------ */
+        const SMALL_WIDTH = 220;    // below: icon, count and summary only
+        const NARROW_WIDTH = 320;   // below: clock button only after tapping the row (setting 'depending on the width')
+        const PENDING_MS = 8000;    // a hidden row comes back if the module did not confirm the change
+        const TICK_MS = 60000;      // refresh of the relative times
+        const SNOOZE_ALWAYS = 1;    // clock button (setting snoozeButton): 0 = depending on the width, 1 = always, 2 = after tapping
+        const SNOOZE_TAP = 2;
+        const REFRESH_MS = 2000;    // at most one request for the current state per this time (visible again)
+
+        /* ---- Margins from the URL parameters (append px to unitless values) -------------- */
+        (function () {
+            const params = new URLSearchParams(location.search);
+            const map = { margintop: '--margin-top', marginside: '--margin-side', marginbottom: '--margin-bottom' };
+            for (const key in map) {
+                const value = params.get(key);
+                if (value) {
+                    document.documentElement.style.setProperty(map[key], /^\d+(\.\d+)?$/.test(value) ? value + 'px' : value);
+                }
+            }
+        })();
+
+        /* ---- Types: caption, role color, short caption (rank order) ---------------------- */
+        const TYPES = {
+            error: ['Error', '--wwx-error', 'Err.'],
+            warn: ['Warning', '--wwx-warning', 'Warn.'],
+            event: ['Event', '--wwx-event', 'Evt.'],
+            task: ['Task', '--wwx-task', 'Tsk.'],
+            info: ['Info', '--wwx-info', 'Info'],
+        };
+        const ICONS = {
+            check: '<path d="M5 12l5 5 9-10"/>',
+            clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+            back: '<path d="M4 10h10a5 5 0 0 1 0 10h-4"/><path d="M8 5l-5 5 5 5"/>',
+            close: '<path d="M6 6l12 12M18 6L6 18"/>',
+        };
+        const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+        const MINUTE = 60000;
+
+        /* ---- State: data of the module and choices of this viewer ------------------------ */
+        const rootElement = document.getElementById('root');
+        let data = { id: 0, settings: {}, snooze: [], messages: [] };
+        const view = { filter: '', mode: 'list', pick: 0, open: new Set(), small: false, slim: false };
+        const undone = new Map();   // number => { timer, ts } (confirmed here, 'Undo' offered, module not told yet)
+        const pending = new Map();  // number => { snooze, timer } (hidden until the module confirms)
+        let rowCache = new Map();   // key => row element (unchanged rows are reused, icons are not rebuilt)
+        let smallCache = { key: '', node: null };
+
+        const t = text => (typeof translate === 'function') ? translate(text) : text;
+        const color = type => 'var(' + (TYPES[type] || TYPES.info)[1] + ')';
+
+        /* ---- DOM helpers (message texts only as text nodes) ------------------------------ */
+        function el(tag, attrs, ...children) {
+            const node = document.createElement(tag);
+            for (const key in attrs || {}) {
+                if (key === 'style') {
+                    node.style.cssText = attrs[key];
+                } else if (attrs[key] !== false && attrs[key] !== null && attrs[key] !== undefined) {
+                    node.setAttribute(key, attrs[key] === true ? '' : attrs[key]);
+                }
+            }
+            for (const child of children.flat()) {
+                if (child !== null && child !== undefined && child !== false) {
+                    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+                }
+            }
+            return node;
+        }
+
+        function svg(name) {
+            const span = document.createElement('span');
+            span.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
+            return span.firstChild;
+        }
+
+        // Icon as name (Font Awesome via icons.js) or as inline SVG data { w, h, d } (d: path or list of paths)
+        function icon(image) {
+            if (image && typeof image === 'object') {
+                const paths = [].concat(image.d).filter(d => typeof d === 'string' && d !== '');
+                if (image.w > 0 && image.h > 0 && paths.length) {
+                    const ns = 'http://www.w3.org/2000/svg';
+                    const node = document.createElementNS(ns, 'svg');
+                    node.setAttribute('class', 'fa');
+                    node.setAttribute('viewBox', '0 0 ' + Number(image.w) + ' ' + Number(image.h));
+                    node.setAttribute('aria-hidden', 'true');
+                    paths.forEach(d => { const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); node.append(path); });
+                    return node;
+                }
+                image = 'message';
+            }
+            return el('i', { class: 'fa-light fa-' + image, 'aria-hidden': 'true' });
+        }
+
+        /* ---- Times ----------------------------------------------------------------------- */
+        const pad = n => String(n).padStart(2, '0');
+        const hm = ts => { const d = new Date(ts * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+        const days = (a, b) => { const x = new Date(a * 1000), y = new Date(b * 1000); x.setHours(0, 0, 0, 0); y.setHours(0, 0, 0, 0); return Math.round((y - x) / 864e5); };
+        const now = () => Math.floor(Date.now() / 1000);
+
+        function ago(ts) {
+            const minutes = Math.round((now() - ts) / 60), d = days(ts, now());
+            if (minutes < 1) return t('just now');
+            if (minutes < 60) return t('%d min. ago').replace('%d', minutes);
+            if (minutes < 360) return t('%d hrs. ago').replace('%d', Math.floor(minutes / 60));
+            if (d === 0) return t('today') + ' ' + hm(ts);
+            if (d === 1) return t('yesterday') + ' ' + hm(ts);
+            return t(WEEKDAYS[new Date(ts * 1000).getDay()]) + ' ' + hm(ts);
+        }
+
+        function until(ts) {
+            const d = days(now(), ts);
+            return (d === 0 ? t('today') : d === 1 ? t('tomorrow') : t(WEEKDAYS[new Date(ts * 1000).getDay()])) + ' ' + hm(ts);
+        }
+
+        // Same rules as MessageList::SnoozeTime (the module calculates the time itself)
+        function snoozeTime(z) {
+            if (z.w === 0) return now() + Math.max(1, z.m) * 60;
+            const d = new Date();
+            d.setHours(z.h, z.mi, 0, 0);
+            if (z.w === 2) d.setDate(d.getDate() + 1);
+            if (z.w >= 10) {
+                let ahead = (z.w - 10 - d.getDay() + 7) % 7;
+                if (ahead === 0 && d.getTime() <= Date.now()) ahead = 7;
+                d.setDate(d.getDate() + ahead);
+            }
+            return Math.floor(d.getTime() / 1000);
+        }
+
+        // Offered times (all active ones) and those still possible ('today at' is over after that time, shown disabled)
+        const offered = () => (data.settings.snooze ? data.snooze : []);
+        const usable = () => offered().filter(z => snoozeTime(z) > now());
+
+        // 'Later' for this type (types from the module) and whether the clock shows without tapping the message
+        const snoozable = type => (data.settings.snoozeTypes || ['task', 'warn']).includes(type) && usable().length > 0;
+        const clockShown = () => data.settings.snoozeButton === SNOOZE_ALWAYS || (data.settings.snoozeButton !== SNOOZE_TAP && !view.slim);
+
+        /* ---- Rendering ------------------------------------------------------------------- */
+        // Reuses the row of the last rendering if nothing shown in it changed
+        function cachedRow(m, cache) {
+            if (view.pick === m.n) return row(m);
+            const key = JSON.stringify([m, undone.has(m.n), view.open.has(m.n), view.mode, view.slim, data.settings,
+                usable().length > 0, ago(m.ts), m.exp > 0 ? until(m.exp) : '', m.snooze ? until(m.snooze) : '']);
+            const node = rowCache.get(key) || row(m);
+            cache.set(key, node);
+            return node;
+        }
+
+        function row(m) {
+            if (undone.has(m.n)) {
+                return el('div', { class: 'row', style: '--c:var(--wwx-ok)' },
+                    el('span', { class: 'ico' }, svg('check')),
+                    el('span', { class: 'main sub' }, t('Confirmed')),
+                    el('button', { class: 'b', 'data-a': 'undo', 'data-n': m.n }, t('Undo')));
+            }
+            if (view.pick === m.n) {
+                return el('div', { class: 'row', style: '--c:' + color(m.type) },
+                    el('span', { class: 'ico' }, svg('clock')),
+                    el('div', { class: 'pick' }, offered().map(z => { const at = snoozeTime(z), ok = at > now(); return el('button', { class: 'b', 'data-a': 'set', 'data-n': m.n, 'data-k': z.i, disabled: !ok, title: ok ? until(at) : null }, z.c); })),
+                    el('button', { class: 'b q', 'data-a': 'cancel', 'aria-label': t('Cancel'), title: t('Cancel') }, svg('close')));
+            }
+            const snoozed = view.mode === 'snoozed';
+            const open = view.open.has(m.n);
+            const icons = data.settings.icons !== false;
+            const canSnooze = !snoozed && snoozable(m.type) && (clockShown() || open);
+            const repeat = m.count > 1;
+            let sub;
+            if (snoozed) {
+                sub = [t('comes back') + ' ' + until(m.snooze)];
+            } else {
+                sub = [(repeat ? t('last') + ' ' : '') + ago(m.ts) + (repeat ? ' · ' + t('since') + ' ' + hm(m.first) : '')];
+                if (m.exp > 0) sub.push(' · ', el('i', null, t('expires') + ' ' + until(m.exp)));
+            }
+            const from = m.src ? t('From') + ': ' + m.src : null;
+            const iconNode = !icons ? null : (m.open > 0
+                ? el('button', { class: 'ico', 'data-a': 'open', 'data-n': m.n, title: t('Open') + (from ? ' · ' + from : ''), 'aria-label': t('Open') }, icon(m.image))
+                : el('span', { class: 'ico', title: from }, icon(m.image)));
+            return el('div', { class: 'row' + (open ? ' open' : ''), style: '--c:' + color(m.type) },
+                iconNode,
+                el('div', { class: 'main', 'data-a': 'fold', 'data-n': m.n },
+                    el('div', { class: 'line' }, el('span', { class: 'txt' }, m.text), repeat ? el('span', { class: 'x' }, '×' + m.count) : null),
+                    el('div', { class: 'sub' }, el('span', { class: 'typ' }, t((TYPES[m.type] || TYPES.info)[0])), ' · ', sub)),
+                snoozed ? el('button', { class: 'b q', 'data-a': 'wake', 'data-n': m.n, title: t('Bring back'), 'aria-label': t('Bring back') }, svg('back')) : null,
+                canSnooze ? el('button', { class: 'b q', 'data-a': 'later', 'data-n': m.n, title: t('Later'), 'aria-label': t('Later') }, svg('clock')) : null,
+                m.ok
+                    ? el('button', { class: 'b ok', 'data-a': 'ok', 'data-n': m.n, title: t('Confirm'), 'aria-label': t('Confirm') }, svg('check'))
+                    : el('span', { class: 'auto', title: t('Removed automatically') }, t('auto')));
+        }
+
+        function empty(snoozedCount) {
+            return [
+                el('div', { class: 'mid', style: '--c:var(--wwx-ok)' },
+                    el('span', { class: 'ico' }, svg('check')),
+                    el('span', null, t('Everything OK')),
+                    view.small ? null : el('span', { class: 'sub' }, t('No messages'))),
+                (snoozedCount && !view.small) ? el('div', { class: 'foot' }, el('button', { 'data-a': 'view' }, snoozedCount + ' ' + t('snoozed'))) : null,
+            ];
+        }
+
+        function draw() {
+            const visible = data.messages.filter(m => !pending.has(m.n));
+            // Rows confirmed here still count until the module is told (after the undo time)
+            const live = visible.filter(m => !m.snooze);
+            const snoozed = visible.filter(m => m.snooze);
+            const scroll = rootElement.querySelector('.list')?.scrollTop || 0;
+            const cache = new Map();
+            let content;
+
+            if (view.small) {
+                if (!live.length) {
+                    content = empty(0);
+                } else {
+                    const counts = {};
+                    live.forEach(m => counts[m.type] = (counts[m.type] || 0) + 1);
+                    const top = live.reduce((a, b) => (Object.keys(TYPES).indexOf(b.type) < Object.keys(TYPES).indexOf(a.type) ? b : a));
+                    const summary = Object.keys(TYPES).filter(k => counts[k]).slice(0, 2).map(k => counts[k] + ' ' + t(TYPES[k][2])).join(' · ');
+                    const key = JSON.stringify([top.type, top.image, data.settings.icons]);
+                    if (smallCache.key !== key) {
+                        smallCache = { key: key, node: el('span', { class: 'ico' }, data.settings.icons !== false ? icon(top.image) : svg('check')) };
+                    }
+                    content = [el('div', { class: 'mid', style: '--c:' + color(top.type) },
+                        smallCache.node,
+                        el('span', { class: 'n' }, live.length),
+                        el('span', { class: 'sub' }, summary))];
+                }
+            } else if (view.mode === 'snoozed' && snoozed.length) {
+                content = [
+                    el('div', { class: 'hd' }, el('button', { class: 'b q', 'data-a': 'view' }, t('Back to list')), el('span', null, snoozed.length + ' ' + t('snoozed'))),
+                    el('div', { class: 'list' }, snoozed.map(m => cachedRow(m, cache))),
+                ];
+            } else {
+                view.mode = 'list';
+                if (!live.length) {
+                    content = empty(snoozed.length);
+                } else {
+                    const types = Object.keys(TYPES).filter(k => live.some(m => m.type === k));
+                    if (view.filter && !types.includes(view.filter)) view.filter = '';
+                    const filtered = live.filter(m => !view.filter || m.type === view.filter);
+                    const count = filtered.length;
+                    const total = view.filter ? live.length : count;
+                    const latest = Math.max(...filtered.map(m => m.ts));
+                    const foot = [(view.filter ? count + ' ' + t('of') + ' ' + live.length : count) + ' ' + t(total === 1 ? 'message' : 'messages'),
+                        ' · ' + t('last') + ' ' + ago(latest)];
+                    if (snoozed.length) foot.push(' · ', el('button', { 'data-a': 'view' }, snoozed.length + ' ' + t('snoozed')));
+                    content = [
+                        data.settings.filter !== false ? el('div', { class: 'bar' },
+                            el('span', { class: 'f' + (view.filter ? ' tint' : ''), style: '--t:var(--wwx-all)', role: 'button', tabindex: '0', 'aria-pressed': !view.filter ? 'true' : 'false', 'data-a': 'filter', 'data-k': '' }, t('All') + ' ' + live.length),
+                            types.map(k => el('span', { class: 'f' + (view.filter === k ? '' : ' tint'), style: '--t:' + color(k), role: 'button', tabindex: '0', 'aria-pressed': view.filter === k ? 'true' : 'false', 'data-a': 'filter', 'data-k': k },
+                                t(TYPES[k][0]) + ' ' + live.filter(m => m.type === k).length))) : null,
+                        el('div', { class: 'list' }, filtered.map(m => cachedRow(m, cache))),
+                        el('div', { class: 'foot' }, foot),
+                    ];
+                }
+            }
+
+            rootElement.replaceChildren(el('div', { class: 'in' }, content));
+            rowCache = cache;
+            const list = rootElement.querySelector('.list');
+            if (list) list.scrollTop = scroll;
+            markFoldable();
+        }
+
+        // An error must not freeze the tile: start again without cached rows and open choices
+        function render() {
+            try {
+                draw();
+            } catch (error) {
+                console.error('Message Manager: rendering failed', error);
+                rowCache = new Map();
+                smallCache = { key: '', node: null };
+                view.pick = 0;
+                view.open.clear();
+                try {
+                    draw();
+                } catch (again) {
+                    console.error('Message Manager: rendering failed again', again);
+                }
+            }
+        }
+
+        // Text can be folded open if it is cut (or open); rows that can be snoozed also open for the clock if it is hidden
+        function markFoldable() {
+            rootElement.querySelectorAll('.main[data-a]').forEach(main => {
+                const n = Number(main.dataset.n), m = data.messages.find(x => x.n === n), text = main.querySelector('.txt');
+                if (!m || !text) return;
+                const clock = view.mode === 'list' && snoozable(m.type) && !clockShown();
+                main.classList.toggle('tap', clock || view.open.has(n) || text.scrollWidth > text.clientWidth);
+            });
+        }
+
+        /* ---- Theme: light tiles get darker type texts ------------------------------------ */
+        /* Colors of the Visu Toolkit (optional): roles and contrast override the defaults in :root */
+        function applyColors(colors) {
+            const style = document.documentElement.style;
+            const roles = (colors && colors.roles) || {};
+            for (const role of ['error', 'warning', 'event', 'task', 'info', 'all', 'ok']) {
+                if (roles[role]) style.setProperty('--wwx-' + role, roles[role]);
+                else style.removeProperty('--wwx-' + role);
+            }
+            if (colors && colors.contrast) style.setProperty('--wwx-contrast-l', String(colors.contrast));
+            else style.removeProperty('--wwx-contrast-l');
+        }
+
+        function detectTheme() {
+            const probe = el('span', { style: 'color:var(--content-color);display:none' });
+            document.body.append(probe);
+            const rgb = (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+            probe.remove();
+            rootElement.classList.toggle('light', (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) < 128);
+        }
+
+        /* ---- Size classes ---------------------------------------------------------------- */
+        new ResizeObserver(entries => {
+            const { width } = entries[0].contentRect;
+            const small = width < SMALL_WIDTH, slim = width < NARROW_WIDTH;
+            const changed = small !== view.small || slim !== view.slim;
+            view.small = small;
+            view.slim = slim;
+            rootElement.classList.toggle('sm', small);
+            if (changed) render(); else markFoldable();
+        }).observe(rootElement);
+
+        /* ---- Viewer choices per device and instance -------------------------------------- */
+        function storageKey() {
+            return 'wwxmm.' + data.id + '.filter';
+        }
+
+        function loadFilter() {
+            try {
+                view.filter = localStorage.getItem(storageKey()) || '';
+            } catch (e) {
+                view.filter = '';
+            }
+        }
+
+        function saveFilter() {
+            try {
+                localStorage.setItem(storageKey(), view.filter);
+            } catch (e) {
+                // storage not available (private mode, app) -> choice only for this session
+            }
+        }
+
+        /* ---- Tile -> module only via requestAction(ident, value) ------------------------- */
+        function hide(n) {
+            const m = data.messages.find(x => x.n === n);
+            clearTimeout(pending.get(n)?.timer);
+            pending.set(n, { snooze: m ? m.snooze : 0, timer: setTimeout(() => { pending.delete(n); render(); }, PENDING_MS) });
+        }
+
+        // Undo time over (or tile closed): now the module removes the message
+        function commit(n) {
+            clearTimeout(undone.get(n)?.timer);
+            undone.delete(n);
+            hide(n);
+            requestAction('Confirm', n);
+        }
+
+        function commitAll() {
+            if (!undone.size) return;
+            [...undone.keys()].forEach(commit);
+            render();
+        }
+
+        window.addEventListener('pagehide', commitAll);
+        // Visible again: ask the module for the current state (updates may have been lost meanwhile)
+        let lastRefresh = 0;
+        function refresh() {
+            if (!data.id || Date.now() - lastRefresh < REFRESH_MS) return;
+            lastRefresh = Date.now();
+            requestAction('Refresh', 0);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') commitAll(); else refresh();
+        });
+        window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
+
+        // Filter badges are spans like in Visu Toolkit: Enter and space work like on a button
+        rootElement.addEventListener('keydown', event => {
+            if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[role=button]')) {
+                event.preventDefault();
+                event.target.click();
+            }
+        });
+
+        rootElement.addEventListener('click', event => {
+            const target = event.target.closest('[data-a]');
+            if (!target) return;
+            const n = Number(target.dataset.n);
+            switch (target.dataset.a) {
+                case 'filter':
+                    view.filter = target.dataset.k;
+                    saveFilter();
+                    break;
+                case 'fold':
+                    if (!target.classList.contains('tap')) return;
+                    view.open.has(n) ? view.open.delete(n) : view.open.add(n);
+                    break;
+                case 'open': {
+                    const m = data.messages.find(x => x.n === n);
+                    if (m && m.open > 0 && typeof openObject === 'function') openObject(m.open);
+                    return;
+                }
+                case 'later':
+                    view.pick = n;
+                    break;
+                case 'cancel':
+                    view.pick = 0;
+                    break;
+                case 'set':
+                    view.pick = 0;
+                    view.open.delete(n);
+                    hide(n);
+                    requestAction('Snooze', JSON.stringify({ number: n, index: Number(target.dataset.k) }));
+                    break;
+                case 'wake':
+                    hide(n);
+                    requestAction('Wake', n);
+                    break;
+                case 'view':
+                    view.mode = view.mode === 'list' ? 'snoozed' : 'list';
+                    break;
+                case 'undo':
+                    clearTimeout(undone.get(n)?.timer);
+                    undone.delete(n);
+                    break;
+                case 'ok':
+                    view.open.delete(n);
+                    if (data.settings.undo && view.mode === 'list') {
+                        const m = data.messages.find(x => x.n === n);
+                        undone.set(n, { ts: m ? m.ts : 0, timer: setTimeout(() => { commit(n); render(); }, data.settings.undo * 1000) });
+                    } else {
+                        hide(n);
+                        requestAction('Confirm', n);
+                    }
+                    break;
+                default:
+                    return;
+            }
+            render();
+        });
+
+        /* ---- Data from the module (GetFullUpdateMessage / UpdateVisualizationValue) ------ */
+        function handleMessage(json) {
+            try {
+                update(JSON.parse(json));
+            } catch (error) {
+                console.error('Message Manager: update failed', error);
+            }
+        }
+
+        function update(message) {
+            const first = data.id === 0;
+            data = { id: message.id || 0, settings: message.settings || {}, snooze: message.snooze || [], messages: message.messages || [] };
+            // A hidden row is done once the module reports the change (removed or snooze changed)
+            pending.forEach((p, n) => {
+                const m = data.messages.find(x => x.n === n);
+                if (!m || m.snooze !== p.snooze) {
+                    clearTimeout(p.timer);
+                    pending.delete(n);
+                    if (m) view.open.delete(n);
+                }
+            });
+            // Confirmed here, but meanwhile removed elsewhere (other tile, script, expiry), snoozed or updated
+            undone.forEach((u, n) => {
+                const m = data.messages.find(x => x.n === n);
+                if (!m || m.snooze || m.ts !== u.ts) { clearTimeout(u.timer); undone.delete(n); }
+            });
+            if (first) loadFilter();
+            applyColors(message.colors);
+            detectTheme();
+            render();
+        }
+
+        setInterval(render, TICK_MS);
+    </script>
+</body>
+
+</html>

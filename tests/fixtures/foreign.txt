@@ -1,0 +1,14 @@
+<?php
+
+# Version: 1.2
+# Some other script which also adds messages, but is not the message list itself.
+
+function AddMessage(string $text): void
+{
+    IPS_RunScriptWaitEx(12345, ['action' => 'add', 'text' => $text]);
+}
+
+function RemoveMessage(int $number): void
+{
+    IPS_RunScriptWaitEx(12345, ['action' => 'remove', 'number' => $number]);
+}

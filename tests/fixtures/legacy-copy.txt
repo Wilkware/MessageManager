@@ -1,0 +1,22 @@
+<?php
+
+################################################################################
+# Script:   Meldungen Garten
+# Version:  6.0.20251104
+#
+# Copy of the former script (renamed, own WebHook), EXCERPT for the tests.
+################################################################################
+
+function AddMessage($text, $expires, $removable, $type, $image, $timestamp, $page, $open)
+{
+}
+
+function RemoveMessage($number)
+{
+}
+
+  function renderMessages($messages)
+  {
+      $html = '<div onclick="fetch(\'/hook/msg_garden?action=remove&number=1\')"></div>';
+      $html .= '<div onclick="fetch(\'/hook/msg_garden?action=display&open=2\')"></div>';
+  }

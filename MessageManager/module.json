@@ -1,0 +1,12 @@
+{
+    "id": "{9663E760-84DA-4C59-8AB9-0981BF5C9727}",
+    "name": "Message Manager",
+    "url": "https://wilkware.de/module/meldungsmanager/",
+    "type": 3,
+    "vendor": "Wilkware",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "WWXMM"
+}

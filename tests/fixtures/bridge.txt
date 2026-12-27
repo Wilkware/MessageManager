@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+################################################################################
+# Script:   System.Dashboard.ips.php
+# Version:  9.0.20261222
+#
+# WWXMM-BRIDGE: leitet Aufrufe der bisherigen Meldungsverwaltung an das Modul
+# Message Manager weiter. Auslöser: IPS_RunScript(Wait)Ex durch Skripte/Module.
+################################################################################
+
+$mmID = 12345; // ID der Instanz Message Manager eintragen
+
+if ($_IPS['SENDER'] !== 'RunScript') {
+    return;
+}
