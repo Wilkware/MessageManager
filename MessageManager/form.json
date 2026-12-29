@@ -265,6 +265,26 @@
                     "caption": "Show type filter"
                 },
                 {
+                    "type": "Select",
+                    "name": "MarkNew",
+                    "caption": "Mark new messages:",
+                    "width": "484px",
+                    "options": [
+                        {
+                            "caption": "No",
+                            "value": 0
+                        },
+                        {
+                            "caption": "Until tapped (message or 'new' in the footer)",
+                            "value": 1
+                        },
+                        {
+                            "caption": "Until leaving the tile",
+                            "value": 2
+                        }
+                    ]
+                },
+                {
                     "type": "CheckBox",
                     "name": "ShowSnooze",
                     "caption": "Offer 'Later' for:",
@@ -495,7 +515,7 @@
                             "type": "NumberSpinner",
                             "name": "UndoTime",
                             "caption": "Duration:",
-                            "minimum": 2,
+                            "minimum": 1,
                             "maximum": 5,
                             "suffix": " seconds",
                             "width": "220px"

@@ -141,11 +141,11 @@ class MessageManagerTest extends TestCase
     }
 
     /**
-     * Tile actions: confirm only removable messages, undo only when enabled and in time.
+     * Tile actions: confirm only removable messages.
      *
      * @return void
      */
-    public function testConfirmAndUndo(): void
+    public function testConfirm(): void
     {
         $id = IPS_CreateInstance($this->module);
         $tile = IPS\InstanceManager::getInstanceInterface($id);
@@ -156,22 +156,13 @@ class MessageManagerTest extends TestCase
         $this->assertSame(1, WWXMM_CountMessages($id, '{"number":' . $fixed . '}'), 'Not removable');
         $tile->RequestAction('Confirm', $removable);
         $this->assertSame(0, WWXMM_CountMessages($id, '{"number":' . $removable . '}'));
-        $tile->RequestAction('Undo', $removable);
-        $this->assertSame(0, WWXMM_CountMessages($id, '{"number":' . $removable . '}'), 'Undo is off by default');
 
+        // 'Undo' is up to the tile (it confirms afterwards), the module removes at once
         IPS_SetProperty($id, 'UndoConfirm', true);
         IPS_ApplyChanges($id);
         $again = WWXMM_AddMessage($id, 'Removable', 'task', '{"removable":true,"key":"bin"}');
         $tile->RequestAction('Confirm', $again);
-        $tile->RequestAction('Undo', $again);
-        $this->assertSame(1, WWXMM_CountMessages($id, '{"number":' . $again . '}'), 'Restored with its number');
-        $tile->RequestAction('Undo', $again);
-        $this->assertSame(2, WWXMM_CountMessages($id, ''), 'Second undo changes nothing');
-
-        $tile->RequestAction('Confirm', $again);
-        $newer = WWXMM_AddMessage($id, 'Removable again', 'task', '{"removable":true,"key":"bin"}');
-        $tile->RequestAction('Undo', $again);
-        $this->assertSame([$fixed, $newer], array_map('intval', array_keys(json_decode(WWXMM_ListMessages($id, ''), true))), 'New message with the same key wins');
+        $this->assertSame([$fixed], array_map('intval', array_keys(json_decode(WWXMM_ListMessages($id, ''), true))));
     }
 
     /**
@@ -238,7 +229,7 @@ class MessageManagerTest extends TestCase
         $data = json_decode(json_decode($match[1]), true);
 
         $this->assertSame($id, $data['id']);
-        $this->assertSame(['icons' => true, 'filter' => true, 'snooze' => true, 'snoozeTypes' => ['warn', 'task'], 'snoozeButton' => 0, 'undo' => 0], $data['settings']);
+        $this->assertSame(['icons' => true, 'filter' => true, 'news' => 1, 'snooze' => true, 'snoozeTypes' => ['warn', 'task'], 'snoozeButton' => 0, 'undo' => 0], $data['settings']);
         $this->assertCount(4, $data['snooze']);
         $this->assertSame(['i' => 0, 'c' => '1 hr.', 'w' => 0, 'm' => 60, 'h' => 9, 'mi' => 0], $data['snooze'][0]);
         $this->assertSame(['error', 'info'], array_column($data['messages'], 'type'), 'Error first');
@@ -266,7 +257,7 @@ class MessageManagerTest extends TestCase
     }
 
     /**
-     * Undo time of the tile: seconds within 2..5, 0 if undo is off.
+     * Undo time of the tile: seconds within 1..5, 0 if undo is off.
      *
      * @return void
      */
@@ -307,9 +298,9 @@ class MessageManagerTest extends TestCase
         IPS_SetProperty($id, 'UndoTime', 9);
         IPS_ApplyChanges($id);
         $this->assertSame(5, $undo(), 'At most 5');
-        IPS_SetProperty($id, 'UndoTime', 1);
+        IPS_SetProperty($id, 'UndoTime', 0);
         IPS_ApplyChanges($id);
-        $this->assertSame(2, $undo(), 'At least 2');
+        $this->assertSame(1, $undo(), 'At least 1');
     }
 
     /**

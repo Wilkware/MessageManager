@@ -208,6 +208,26 @@
             white-space: nowrap;
         }
 
+        /* New since the last look */
+        .new {
+            flex: none;
+            align-self: center;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent-color);
+        }
+
+        .n {
+            position: relative;
+        }
+
+        .n .new {
+            position: absolute;
+            top: 0;
+            left: calc(100% + 4px);
+        }
+
         .tap {
             cursor: pointer;
         }
@@ -375,6 +395,7 @@
         const TICK_MS = 60000;      // refresh of the relative times
         const SNOOZE_ALWAYS = 1;    // clock button (setting snoozeButton): 0 = depending on the width, 1 = always, 2 = after tapping
         const SNOOZE_TAP = 2;
+        const NEW_CONFIRM = 1;      // marks of new messages (setting news): 0 = off, 1 = until tapped (message or footer), 2 = until leaving
         const REFRESH_MS = 2000;    // at most one request for the current state per this time (visible again)
 
         /* ---- Margins from the URL parameters (append px to unitless values) -------------- */
@@ -409,7 +430,7 @@
         /* ---- State: data of the module and choices of this viewer ------------------------ */
         const rootElement = document.getElementById('root');
         let data = { id: 0, settings: {}, snooze: [], messages: [] };
-        const view = { filter: '', mode: 'list', pick: 0, open: new Set(), small: false, slim: false };
+        const view = { filter: '', mode: 'list', pick: 0, open: new Set(), small: false, slim: false, seen: 0, read: new Set(), onscreen: true, looking: false };
         const undone = new Map();   // number => { timer, ts } (confirmed here, 'Undo' offered, module not told yet)
         const pending = new Map();  // number => { snooze, timer } (hidden until the module confirms)
         let rowCache = new Map();   // key => row element (unchanged rows are reused, icons are not rebuilt)
@@ -507,7 +528,7 @@
         // Reuses the row of the last rendering if nothing shown in it changed
         function cachedRow(m, cache) {
             if (view.pick === m.n) return row(m);
-            const key = JSON.stringify([m, undone.has(m.n), view.open.has(m.n), view.mode, view.slim, data.settings,
+            const key = JSON.stringify([m, undone.has(m.n), view.open.has(m.n), isNew(m), view.mode, view.slim, data.settings,
                 usable().length > 0, ago(m.ts), m.exp > 0 ? until(m.exp) : '', m.snooze ? until(m.snooze) : '']);
             const node = rowCache.get(key) || row(m);
             cache.set(key, node);
@@ -546,7 +567,7 @@
             return el('div', { class: 'row' + (open ? ' open' : ''), style: '--c:' + color(m.type) },
                 iconNode,
                 el('div', { class: 'main', 'data-a': 'fold', 'data-n': m.n },
-                    el('div', { class: 'line' }, el('span', { class: 'txt' }, m.text), repeat ? el('span', { class: 'x' }, '×' + m.count) : null),
+                    el('div', { class: 'line' }, !snoozed && isNew(m) ? dot() : null, el('span', { class: 'txt' }, m.text), repeat ? el('span', { class: 'x' }, '×' + m.count) : null),
                     el('div', { class: 'sub' }, el('span', { class: 'typ' }, t((TYPES[m.type] || TYPES.info)[0])), ' · ', sub)),
                 snoozed ? el('button', { class: 'b q', 'data-a': 'wake', 'data-n': m.n, title: t('Bring back'), 'aria-label': t('Bring back') }, svg('back')) : null,
                 canSnooze ? el('button', { class: 'b q', 'data-a': 'later', 'data-n': m.n, title: t('Later'), 'aria-label': t('Later') }, svg('clock')) : null,
@@ -588,7 +609,7 @@
                     }
                     content = [el('div', { class: 'mid', style: '--c:' + color(top.type) },
                         smallCache.node,
-                        el('span', { class: 'n' }, live.length),
+                        el('span', { class: 'n' }, live.length, live.some(isNew) ? dot() : null),
                         el('span', { class: 'sub' }, summary))];
                 }
             } else if (view.mode === 'snoozed' && snoozed.length) {
@@ -609,6 +630,8 @@
                     const latest = Math.max(...filtered.map(m => m.ts));
                     const foot = [(view.filter ? count + ' ' + t('of') + ' ' + live.length : count) + ' ' + t(total === 1 ? 'message' : 'messages'),
                         ' · ' + t('last') + ' ' + ago(latest)];
+                    const news = live.filter(isNew).length;
+                    if (news) foot.push(' · ', el('button', { 'data-a': 'seen', title: t('Mark as seen') }, news + ' ' + t('new')));
                     if (snoozed.length) foot.push(' · ', el('button', { 'data-a': 'view' }, snoozed.length + ' ' + t('snoozed')));
                     content = [
                         data.settings.filter !== false ? el('div', { class: 'bar' },
@@ -652,7 +675,9 @@
                 const n = Number(main.dataset.n), m = data.messages.find(x => x.n === n), text = main.querySelector('.txt');
                 if (!m || !text) return;
                 const clock = view.mode === 'list' && snoozable(m.type) && !clockShown();
-                main.classList.toggle('tap', clock || view.open.has(n) || text.scrollWidth > text.clientWidth);
+                const fold = clock || view.open.has(n) || text.scrollWidth > text.clientWidth;
+                main.classList.toggle('fold', fold);
+                main.classList.toggle('tap', fold || isNew(m));
             });
         }
 
@@ -680,6 +705,7 @@
         /* ---- Size classes ---------------------------------------------------------------- */
         new ResizeObserver(entries => {
             const { width } = entries[0].contentRect;
+            if (!width) return;     // hidden, not small
             const small = width < SMALL_WIDTH, slim = width < NARROW_WIDTH;
             const changed = small !== view.small || slim !== view.slim;
             view.small = small;
@@ -689,13 +715,13 @@
         }).observe(rootElement);
 
         /* ---- Viewer choices per device and instance -------------------------------------- */
-        function storageKey() {
-            return 'wwxmm.' + data.id + '.filter';
+        function storageKey(name) {
+            return 'wwxmm.' + data.id + '.' + name;
         }
 
         function loadFilter() {
             try {
-                view.filter = localStorage.getItem(storageKey()) || '';
+                view.filter = localStorage.getItem(storageKey('filter')) || '';
             } catch (e) {
                 view.filter = '';
             }
@@ -703,11 +729,100 @@
 
         function saveFilter() {
             try {
-                localStorage.setItem(storageKey(), view.filter);
+                localStorage.setItem(storageKey('filter'), view.filter);
             } catch (e) {
                 // storage not available (private mode, app) -> choice only for this session
             }
         }
+
+        /* ---- New since the last look (per device and instance) --------------------------- */
+        // Highest message number seen plus single messages tapped above it (numbers only rise, updates by key keep theirs)
+        const newest = () => data.messages.reduce((max, m) => Math.max(max, m.n), 0);
+        const unseen = m => m.n > view.seen && !view.read.has(m.n);
+        const isNew = m => data.settings.news > 0 && unseen(m);
+        const dot = () => el('span', { class: 'new', role: 'img', title: t('New'), 'aria-label': t('New') });
+
+        // Value stored on this device, null = nothing stored or storage not available
+        function stored(name) {
+            try {
+                return JSON.parse(localStorage.getItem(storageKey(name)));
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // Takes over what was seen in other tiles of this device
+        function syncSeen(all = true) {
+            if (all) view.seen = Math.max(view.seen, Number(stored('seen')) || 0);
+            [].concat(stored('read') || []).forEach(n => view.read.add(Number(n)));
+            view.read.forEach(n => { if (n <= view.seen) view.read.delete(n); });
+        }
+
+        function saveSeen() {
+            syncSeen();
+            try {
+                localStorage.setItem(storageKey('read'), JSON.stringify([...view.read]));
+                localStorage.setItem(storageKey('seen'), String(view.seen));
+            } catch (e) {
+                // storage not available (private mode, app) -> only for this session
+            }
+        }
+
+        // The first look on this device starts without any marks
+        function loadSeen() {
+            if (stored('seen') === null) {
+                view.seen = newest();
+                saveSeen();
+            } else {
+                syncSeen();
+            }
+        }
+
+        // All messages
+        function markSeen() {
+            if (!data.id || newest() <= view.seen) return false;
+            view.seen = newest();
+            saveSeen();
+            return true;
+        }
+
+        // Single message; after the last new one all are seen
+        function markRead(n) {
+            if (!data.messages.some(m => m.n === n && unseen(m))) return false;
+            view.read.add(n);
+            if (!data.messages.some(unseen)) return markSeen();
+            saveSeen();
+            return true;
+        }
+
+        // Setting 'until leaving': the marks stay during the look; the small tile shows no messages, so it does not count
+        function look(visible) {
+            const left = view.looking && !visible;
+            const came = !view.looking && visible;
+            view.looking = visible;
+            if (left && !view.small && data.settings.news !== NEW_CONFIRM && markSeen()) render();
+            if (came && data.id) {
+                syncSeen();
+                render();
+            }
+        }
+
+        const checkLook = () => look(view.onscreen && document.visibilityState === 'visible');
+        new IntersectionObserver(entries => {
+            view.onscreen = entries[entries.length - 1].isIntersecting;
+            checkLook();
+        }).observe(rootElement);
+        document.addEventListener('visibilitychange', checkLook);
+        window.addEventListener('pagehide', () => look(false));
+        window.addEventListener('pageshow', checkLook);
+
+        // Seen in another tile of this device (e.g. fullscreen)
+        window.addEventListener('storage', event => {
+            if (data.id && [storageKey('seen'), storageKey('read')].includes(event.key)) {
+                syncSeen(view.small || !view.looking || data.settings.news === NEW_CONFIRM);
+                render();
+            }
+        });
 
         /* ---- Tile -> module only via requestAction(ident, value) ------------------------- */
         function hide(n) {
@@ -756,18 +871,23 @@
             const target = event.target.closest('[data-a]');
             if (!target) return;
             const n = Number(target.dataset.n);
+            const read = markRead(n);   // using a message means it was seen
             switch (target.dataset.a) {
                 case 'filter':
                     view.filter = target.dataset.k;
                     saveFilter();
                     break;
                 case 'fold':
-                    if (!target.classList.contains('tap')) return;
+                    if (!target.classList.contains('fold')) {
+                        if (read) render();
+                        return;
+                    }
                     view.open.has(n) ? view.open.delete(n) : view.open.add(n);
                     break;
                 case 'open': {
                     const m = data.messages.find(x => x.n === n);
                     if (m && m.open > 0 && typeof openObject === 'function') openObject(m.open);
+                    if (read) render();
                     return;
                 }
                 case 'later':
@@ -789,6 +909,9 @@
                 case 'view':
                     view.mode = view.mode === 'list' ? 'snoozed' : 'list';
                     break;
+                case 'seen':
+                    markSeen();
+                    break;
                 case 'undo':
                     clearTimeout(undone.get(n)?.timer);
                     undone.delete(n);
@@ -807,6 +930,11 @@
                     return;
             }
             render();
+        });
+
+        // The small tile has no footer: tapping it counts as seen
+        rootElement.addEventListener('click', () => {
+            if (view.small && markSeen()) render();
         });
 
         /* ---- Data from the module (GetFullUpdateMessage / UpdateVisualizationValue) ------ */
@@ -835,7 +963,10 @@
                 const m = data.messages.find(x => x.n === n);
                 if (!m || m.snooze || m.ts !== u.ts) { clearTimeout(u.timer); undone.delete(n); }
             });
-            if (first) loadFilter();
+            if (first) {
+                loadFilter();
+                loadSeen();
+            }
             applyColors(message.colors);
             detectTheme();
             render();

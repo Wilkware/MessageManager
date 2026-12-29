@@ -45,12 +45,14 @@ class MessageManager extends IPSModuleStrict
     /** Status: the selected visualization is not a tile visualization */
     private const STATUS_NO_TILE_VISU = 201;
 
-    /** Seconds a confirmed message can be restored via 'Undo' (the tile itself confirms only after its undo time) */
-    private const UNDO_SECONDS = 10;
-
-    /** Range of the time the tile shows 'Undo' (seconds, property UndoTime) */
-    private const UNDO_TIME_MIN = 2;
+    /** Range of the time the tile shows 'Undo' before it confirms (seconds, property UndoTime) */
+    private const UNDO_TIME_MIN = 1;
     private const UNDO_TIME_MAX = 5;
+
+    /** Mark of new messages in the tile (property MarkNew) */
+    private const MARK_NEW_OFF = 0;
+    private const MARK_NEW_CONFIRM = 1;        // until tapped (message or footer)
+    private const MARK_NEW_LEAVE = 2;          // until leaving the tile (or tapped)
 
     /** Clock button of 'Later' in the tile (property SnoozeButton) */
     private const SNOOZE_BUTTON_AUTO = 0;      // visible on wide tiles, on narrow ones after tapping the message
@@ -134,6 +136,7 @@ class MessageManager extends IPSModuleStrict
         $this->RegisterPropertyInteger('InstanceToolkit', 0);
         $this->RegisterPropertyBoolean('ShowIcons', true);
         $this->RegisterPropertyBoolean('ShowFilter', true);
+        $this->RegisterPropertyInteger('MarkNew', self::MARK_NEW_CONFIRM);
         $this->RegisterPropertyBoolean('ShowSnooze', true);
         foreach (self::SNOOZE_PROPERTIES as $type => $property) {
             $this->RegisterPropertyBoolean($property, in_array($type, MessageList::SNOOZE_TYPES, true));
@@ -314,9 +317,6 @@ class MessageManager extends IPSModuleStrict
                 break;
             case 'Confirm':
                 $this->Confirm((int) $value);
-                break;
-            case 'Undo':
-                $this->Undo((int) $value);
                 break;
             case 'Snooze':
                 $this->Snooze((string) $value);
@@ -525,7 +525,7 @@ class MessageManager extends IPSModuleStrict
     }
 
     /**
-     * Confirms a message from the tile (only removable ones); keeps it for 'Undo' if enabled.
+     * Confirms a message from the tile (only removable ones). 'Undo' is up to the tile, it confirms afterwards.
      *
      * @param int $number Message number
      *
@@ -533,46 +533,21 @@ class MessageManager extends IPSModuleStrict
      */
     private function Confirm(int $number): void
     {
-        $removed = null;
-        $state = $this->Modify(function (array $messages, int $lastNumber) use ($number, &$removed): array
+        $state = $this->Modify(function (array $messages, int $lastNumber) use ($number): array
         {
-            if (isset($messages[$number]) && (($messages[$number]['removable'] ?? false) === true)) {
-                $removed = $messages[$number];
+            $removable = ($messages[$number]['removable'] ?? false) === true;
+            if ($removable) {
                 unset($messages[$number]);
             }
-            return [$messages, $lastNumber, null];
+            return [$messages, $lastNumber, $removable];
         });
         if ($state === null) {
             return;
         }
-        if ($removed === null) {
+        if ($state['result'] !== true) {
             $this->LogDebug(__FUNCTION__, 'Not confirmable: ' . $number);
-        } elseif ($this->ReadPropertyBoolean('UndoConfirm')) {
-            $undo = $this->ReadUndo();
-            $undo[$number] = ['message' => $removed, 'until' => time() + self::UNDO_SECONDS];
-            $this->SetBuffer('Undo', (string) json_encode($undo));
         }
         $this->Publish($state['messages'], $state['woken']);
-    }
-
-    /**
-     * Restores a confirmed message with its number, if it is still kept and its key is not in use again.
-     *
-     * @param int $number Message number
-     *
-     * @return void
-     */
-    private function Undo(int $number): void
-    {
-        $undo = $this->ReadUndo();
-        $entry = $undo[$number] ?? null;
-        unset($undo[$number]);
-        $this->SetBuffer('Undo', (string) json_encode($undo));
-        if ($entry === null) {
-            $this->LogDebug(__FUNCTION__, 'Too late for undo: ' . $number);
-            return;
-        }
-        $this->ChangeMessage(fn (array $messages): ?array => MessageList::Restore($messages, $number, $entry['message']));
     }
 
     /**
@@ -621,23 +596,6 @@ class MessageManager extends IPSModuleStrict
         }
         // Publish anyway, so a tile which hid the row shows it again
         $this->Publish($state['messages'], $state['woken']);
-    }
-
-    /**
-     * Confirmed messages which can still be restored.
-     *
-     * @return array<int, array{message: array<string, mixed>, until: int}> Number => entry
-     */
-    private function ReadUndo(): array
-    {
-        $undo = json_decode($this->GetBuffer('Undo'), true);
-        $result = [];
-        foreach (is_array($undo) ? $undo : [] as $number => $entry) {
-            if (is_array($entry) && is_array($entry['message'] ?? null) && ((int) ($entry['until'] ?? 0) >= time())) {
-                $result[(int) $number] = ['message' => $entry['message'], 'until' => (int) $entry['until']];
-            }
-        }
-        return $result;
     }
 
     /**
@@ -1205,6 +1163,10 @@ class MessageManager extends IPSModuleStrict
                 $snooze[] = ['i' => $index, 'c' => $time['caption'], 'w' => $time['when'], 'm' => $time['minutes'], 'h' => $time['hour'], 'mi' => $time['minute']];
             }
         }
+        $news = $this->ReadPropertyInteger('MarkNew');
+        if (!in_array($news, [self::MARK_NEW_OFF, self::MARK_NEW_LEAVE], true)) {
+            $news = self::MARK_NEW_CONFIRM;
+        }
         $button = $this->ReadPropertyInteger('SnoozeButton');
         if (!in_array($button, [self::SNOOZE_BUTTON_ALWAYS, self::SNOOZE_BUTTON_TAP], true)) {
             $button = self::SNOOZE_BUTTON_AUTO;
@@ -1214,6 +1176,7 @@ class MessageManager extends IPSModuleStrict
             'settings' => [
                 'icons'        => $this->ReadPropertyBoolean('ShowIcons'),
                 'filter'       => $this->ReadPropertyBoolean('ShowFilter'),
+                'news'         => $news,
                 'snooze'       => $this->ReadPropertyBoolean('ShowSnooze'),
                 'snoozeTypes'  => $this->SnoozeTypes(),
                 'snoozeButton' => $button,

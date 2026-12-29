@@ -227,6 +227,9 @@ class MessageListTest extends TestCase
             'number'          => ['{"number":123}', true],
             'number list'     => ['{"number":[123,124]}', true],
             'key'             => ['{"key":"battery"}', true],
+            'key as number'   => ['{"key":12345}', true],
+            'key list mixed'  => ['{"key":[12345,"battery"]}', true],
+            'key as bool'     => ['{"key":true}', false],
             'type list'       => ['{"type":["info","event"]}', true],
             'type number'     => ['{"type":2}', true],
             'combined'        => ['{"type":"event","before":1797900000,"source":12345}', true],
@@ -263,6 +266,8 @@ class MessageListTest extends TestCase
         $this->assertSame([1, 3], $match('{"source":10}'));
         $this->assertSame([3], $match('{"source":10,"type":4}'));
         $this->assertSame([1, 2], $match('{"key":["a","b"]}'));
+        $numeric = [7 => $this->Message('warn', 0, ['key' => '12345'])];
+        $this->assertSame([7], MessageList::Match($numeric, (array) MessageList::ParseFilter('{"key":12345}')[0], true), 'Integer key matches the key of an option given as integer');
         $this->assertSame([3], $match('{"number":[3,99]}'));
     }
 
@@ -359,21 +364,6 @@ class MessageListTest extends TestCase
         $this->assertIsArray($woken);
         $this->assertSame(0, $woken[1]['snooze']);
         $this->assertNull(MessageList::Wake($woken, 1), 'Not snoozed');
-    }
-
-    /**
-     * Undo restores with the same number unless number or key are in use again.
-     *
-     * @return void
-     */
-    public function testRestore(): void
-    {
-        $message = $this->Message('task', 0, ['key' => 'bin']);
-        $restored = MessageList::Restore([2 => $this->Message('info', 0)], 1, $message);
-        $this->assertIsArray($restored);
-        $this->assertSame([1, 2], array_keys($restored));
-        $this->assertNull(MessageList::Restore([1 => $this->Message('info', 0)], 1, $message), 'Number in use');
-        $this->assertNull(MessageList::Restore([5 => $this->Message('task', 0, ['key' => 'bin'])], 1, $message), 'New message with the same key wins');
     }
 
     /**

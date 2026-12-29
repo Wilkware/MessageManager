@@ -450,11 +450,12 @@ final class MessageList
                     $filter['number'] = $list;
                     break;
                 case 'key':
+                    // Same as the option key: text or integer, stored as trimmed text
                     $list = is_array($value) ? $value : [$value];
-                    if (($list === []) || (count(array_filter($list, 'is_string')) !== count($list))) {
+                    if (($list === []) || (count(array_filter($list, fn ($item): bool => is_string($item) || is_int($item))) !== count($list))) {
                         return [null, 'Invalid filter value for key'];
                     }
-                    $filter['key'] = array_values($list);
+                    $filter['key'] = array_map(fn ($item): string => trim((string) $item), array_values($list));
                     break;
                 case 'type':
                     $types = [];
@@ -673,29 +674,6 @@ final class MessageList
             return null;
         }
         $messages[$number]['snooze'] = 0;
-        return $messages;
-    }
-
-    /**
-     * Restores a confirmed message with its number (undo).
-     *
-     * @param array<int, array<string, mixed>> $messages Messages
-     * @param int                              $number   Message number
-     * @param array<string, mixed>             $message  Message as it was confirmed
-     *
-     * @return array<int, array<string, mixed>>|null Messages, null if the number or key is in use again
-     */
-    public static function Restore(array $messages, int $number, array $message): ?array
-    {
-        if (isset($messages[$number])) {
-            return null;
-        }
-        $key = (string) ($message['key'] ?? '');
-        if (($key !== '') && (self::FindKey($messages, $key) > 0)) {
-            return null;
-        }
-        $messages[$number] = $message;
-        ksort($messages);
         return $messages;
     }
 

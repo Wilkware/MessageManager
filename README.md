@@ -3,7 +3,7 @@
 [![Home](https://img.shields.io/badge/Home-wilkware.de-0b1830.svg?style=flat-square)](https://wilkware.de/module/meldungsmanager/)
 [![Version](https://img.shields.io/badge/Symcon-PHP--Modul-red.svg?style=flat-square)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
 [![Product](https://img.shields.io/badge/Symcon%20Version-9.1-blue.svg?style=flat-square)](https://www.symcon.de/produkt/)
-[![Version](https://img.shields.io/badge/Modul%20Version-1.0-orange.svg?style=flat-square)](https://github.com/Wilkware/MessageManager)
+[![Version](https://img.shields.io/badge/Modul%20Version-1.1-orange.svg?style=flat-square)](https://github.com/Wilkware/MessageManager)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 [![Actions](https://img.shields.io/github/actions/workflow/status/wilkware/MessageManager/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Wilkware/MessageManager/actions)
 
@@ -27,6 +27,7 @@ Sammelt Meldungen aus Skripten und Modulen und zeigt sie in einer Kachel der Vis
 * Aktualisieren per Schlüssel statt doppelter Einträge, auf Wunsch mit Zähler (×5)
 * Automatisches Löschen nach Ablaufzeit oder Höchstalter je Typ, gesteuert über einen einzigen Timer
 * Eigene Kachel (HTML-SDK) mit Typ-Filter, Bestätigen samt „Rückgängig“ und kleiner Ansicht für 1×1-Kacheln
+* „Neu seit dem letzten Blick“: Punkt an Meldungen, die auf diesem Gerät noch nicht angesehen wurden
 * „Später“: Meldungen bis zu einer wählbaren Zeit zurückstellen, je Typ einstellbar
 * Push-Nachricht an eine Kachel-Visualisierung
 * Statusvariablen für Anzahl und wichtigsten Typ, z. B. als Auslöser für Leuchten oder Displays
@@ -76,6 +77,7 @@ Name                                | Beschreibung
 Visu Zentrale                       | Optional: Instanz der Visu Zentrale (Visu Toolkit); die Kachel übernimmt deren Farben für die Meldungstypen, „Alle“ und „Alles in Ordnung“ sowie die Kontrastschwelle, auch nach späteren Änderungen. Leer = eigene Standardfarben
 Icons anzeigen                      | Icon je Meldung (Standard: an)
 Typ-Filter anzeigen                 | Filter nach Typ in der Kopfzeile (Standard: an)
+Neue Meldungen markieren            | Punkt an Meldungen, die auf diesem Gerät noch neu sind: Nein, bis zum Antippen (Meldung oder „neu“ in der Fußzeile) oder bis zum Verlassen der Kachel (Standard: bis zum Antippen)
 „Später“ anbieten für               | Meldungen der angehakten Typen lassen sich zurückstellen (Standard: an, für Warnung und Aufgabe)
 Uhr-Knopf                           | Je nach Breite (schmale Kachel: erst nach Antippen der Meldung), immer sichtbar oder erst nach Antippen der Meldung (Standard: je nach Breite)
 Zeiten für „Später“                 | Höchstens 5 Zeilen, Reihenfolge = Reihenfolge der Knöpfe: Aktiv, Bezeichnung (höchstens 16 Zeichen), Wann (In … Minuten, Heute um, Morgen um, Montag um … Sonntag um), Minuten bzw. Uhrzeit
@@ -86,7 +88,7 @@ Name                                | Beschreibung
 ------------------------------------|--------------------------------------------
 Zählervariable je Typ anlegen       | Legt zusätzlich je Typ eine Variable mit der Anzahl an
 Rückgängig anbieten                 | Nach dem Bestätigen „Rückgängig“ zeigen; die Meldung wird erst danach entfernt (Standard: aus)
-Dauer                               | Wie lange „Rückgängig“ angeboten wird, 2 bis 5 Sekunden (Standard: 5)
+Dauer                               | Wie lange „Rückgängig“ angeboten wird, 1 bis 5 Sekunden (Standard: 5)
 
 _Aktionsbereich:_
 
@@ -142,10 +144,11 @@ Die Kachel zeigt die aktuellen Meldungen, sortiert nach den Einstellungen unter 
 * **Liste:** je Meldung Symbol, Text, Typ, Alter und ggf. Anzahl (×n), Ablaufzeit oder „auto“ für nicht quittierbare Meldungen.
 * **Filterleiste:** Typen mit Anzahl; der gewählte Filter wird pro Gerät gemerkt.
 * **Bestätigen (✓):** entfernt eine quittierbare Meldung; einige Sekunden lang lässt sich das rückgängig machen.
+* **Neu (Punkt):** Meldungen, die seit dem letzten Blick dazugekommen sind; gemerkt wird das pro Gerät, nicht pro Person. Antippen einer Meldung entfernt ihren Punkt, „2 neu“ in der Fußzeile alle; die Meldungen bleiben. Je nach Einstellung verschwinden sie auch beim Verlassen der Kachel. Eine Aktualisierung per Schlüssel zählt nicht als neu.
 * **Später (🕒):** für die unter „Visualisierung“ gewählten Typen – stellt die Meldung bis zur gewählten Zeit zurück. Ob der Uhr-Knopf immer, je nach Breite oder erst nach Antippen der Meldung erscheint, ist dort ebenfalls einstellbar.
 * **Zurückgestellt:** die Fußzeile zeigt die Anzahl; dort lassen sich die Meldungen ansehen und vorzeitig zurückholen.
 * **Symbol antippen:** öffnet das hinterlegte Ziel bzw. die auslösende Instanz; der Tooltip nennt die auslösende Instanz („Von: …“, nur mit Option `source`).
-* **Kleine Kachel (1×1):** wichtigste Meldung, Anzahl und Kurzübersicht je Typ; ohne Meldungen „Alles in Ordnung“.
+* **Kleine Kachel (1×1):** wichtigste Meldung, Anzahl (mit Punkt, wenn etwas neu ist; Antippen entfernt ihn) und Kurzübersicht je Typ; ohne Meldungen „Alles in Ordnung“.
 
 Texte werden immer als reiner Text angezeigt; HTML-Auszeichnungen aus älteren Skripten werden entfernt.  
 Die Farben der Typen sind fest (Fehler Rot, Warnung Gelb, Ereignis Orange, Aufgabe Blau, Info Grün). Mit einer gewählten Visu Zentrale gelten deren Rollenfarben; ist sie gelöscht, inaktiv oder liefert sie keine Farben, gelten wieder die Standardfarben. Das Visu Toolkit ist dafür keine Voraussetzung.
@@ -187,14 +190,14 @@ string WWXMM_ListMessages(int $InstanzID, string $filter);
 
 Löschen, Zählen und Lesen mit einem gemeinsamen Filter (JSON-Objekt, alle Angaben müssen zutreffen):
 
-Feld     | Wert                       | Beispiel
--------- | -------------------------- | --------
-`number` | Nummer oder Liste          | `{"number":[123,124]}`
-`key`    | Schlüssel oder Liste       | `{"key":"battery"}`
-`type`   | Typ oder Liste             | `{"type":["info","event"]}`
-`source` | Instanz-ID des Absenders   | `{"source":12345}`
-`before` | Unix-Zeit, älter als       | `{"type":"event","before":1797900000}`
-`all`    | `true`, nur allein         | `{"all":true}`
+Feld     | Wert                                  | Beispiel
+-------- | ------------------------------------- | --------
+`number` | Nummer oder Liste                     | `{"number":[123,124]}`
+`key`    | Schlüssel (Text oder Zahl) oder Liste | `{"key":"battery"}`, `{"key":12345}`
+`type`   | Typ oder Liste                        | `{"type":["info","event"]}`
+`source` | Instanz-ID des Absenders              | `{"source":12345}`
+`before` | Unix-Zeit, älter als                  | `{"type":"event","before":1797900000}`
+`all`    | `true`, nur allein                    | `{"all":true}`
 
 * `RemoveMessages` liefert die Anzahl gelöschter Meldungen; ein leerer Filter löscht nichts (dafür `all`).
 * `CountMessages` und `ListMessages` zählen bzw. liefern bei leerem Filter alle Meldungen, auch zurückgestellte. `ListMessages` gibt ein JSON-Objekt Nummer → Meldung zurück.
@@ -214,6 +217,12 @@ IPS_RunScriptWaitEx(ObjektID, ['action' => 'remove', 'number' => $nummer]);
 Aktionen: `add`, `remove` (`number`, `key` oder `type`), `clear`, `count` (optional `key` oder `type`), `status`, `render` sowie `removeType` und `removeAll` aus Skript-Versionen bis 7. Die Typ-Zahlen 0–4 gehen weiterhin.
 
 ### 9. Versionshistorie
+
+v1.1.20261229
+
+* _NEU_: Neue Meldungen werden pro Gerät mit einem Punkt markiert (einstellbar: Nein, bis zum Antippen, bis zum Verlassen der Kachel)
+* _NEU_: Dauer für „Rückgängig“ ab 1 Sekunde einstellbar (bisher ab 2 Sekunden)
+* _FIX_: Löschen, Zählen und Lesen akzeptieren den Schlüssel auch als Zahl
 
 v1.0.20261222
 
