@@ -79,7 +79,7 @@ class MessageManager extends IPSModuleStrict
     private const LEGACY_EVENT_PREFIX = 'Remove Message #';
 
     /** Major and minor version of the bridge (the build of the library is appended) */
-    private const BRIDGE_VERSION = '9.0';
+    private const BRIDGE_VERSION = '9.1';
 
     /** Per type: maximum age property, counter variable, caption, color, icon (rank order) */
     private const TYPE_INFO = [
@@ -132,6 +132,7 @@ class MessageManager extends IPSModuleStrict
         // Notification
         $this->RegisterPropertyInteger('InstanceVisualization', 0);
         $this->RegisterPropertyString('NotificationSound', 'buzzer');
+        $this->RegisterPropertyBoolean('RemoveNotification', true);
         // Tile
         $this->RegisterPropertyInteger('InstanceToolkit', 0);
         $this->RegisterPropertyBoolean('ShowIcons', true);
@@ -343,6 +344,7 @@ class MessageManager extends IPSModuleStrict
                 $this->EchoMessage(sprintf($this->Translate('%d message(s) removed.'), $count));
                 break;
             case 'LegacySelect':
+                $this->UpdateFormField('LegacyTakeOver', 'caption', $this->Translate('Take over'));
                 $this->UpdateFormField('LegacyTakeOver', 'enabled', false);
                 $this->UpdateFormField('LegacyTest', 'enabled', false);
                 break;
@@ -384,7 +386,7 @@ class MessageManager extends IPSModuleStrict
      *
      * @param string $text    Message text
      * @param string $type    Type: error, warn, event, task or info (numbers 0-4 are accepted)
-     * @param string $options JSON object with key, expires, removable, image, open, push, source, count (empty = defaults)
+     * @param string $options JSON object with key, expires, removable, image, open, push, source, count, notification (empty = defaults)
      *
      * @return int Message number, 0 on error
      */
@@ -413,6 +415,7 @@ class MessageManager extends IPSModuleStrict
         if (!$this->IsInstance($parsed['source'])) {
             $parsed['source'] = 0;
         }
+        $parsed['visu'] = $this->ReadPropertyInteger('InstanceVisualization');
         $maxMessages = max(0, $this->ReadPropertyInteger('MaxMessages'));
         $state = $this->Modify(function (array $messages, int $lastNumber) use ($text, $name, $parsed, $maxMessages): array
         {
@@ -620,12 +623,12 @@ class MessageManager extends IPSModuleStrict
      *
      * @param int $scriptID Script ID
      *
-     * @return array{ok: bool, test: bool, lines: string[], hooks: string[], dataID: int, numberID: int}
-     *               ok: can be taken over, test: is a bridge to this instance
+     * @return array{ok: bool, update: bool, test: bool, lines: string[], hooks: string[], dataID: int, numberID: int}
+     *               ok: can be taken over, update: is an outdated bridge to this instance, test: is a bridge to this instance
      */
     private function CheckLegacyScript(int $scriptID): array
     {
-        $result = ['ok' => false, 'test' => false, 'lines' => [], 'hooks' => [], 'dataID' => 0, 'numberID' => 0];
+        $result = ['ok' => false, 'update' => false, 'test' => false, 'lines' => [], 'hooks' => [], 'dataID' => 0, 'numberID' => 0];
         if (($scriptID <= 1) || !IPS_ScriptExists($scriptID)) {
             $result['lines'][] = $this->Translate('Please select a script.');
             return $result;
@@ -636,6 +639,12 @@ class MessageManager extends IPSModuleStrict
             $result['lines'][] = $result['test']
                 ? $this->Translate('The script already forwards to this instance.')
                 : sprintf($this->Translate('The script already forwards to instance #%d, one script can only belong to one instance.'), $detect['instance']);
+            // The build does not matter, the content only changes with the version of the bridge
+            $current = implode('.', array_slice(explode('.', $detect['version']), 0, 2));
+            $result['update'] = $result['test'] && version_compare($current, self::BRIDGE_VERSION, '<');
+            if ($result['update']) {
+                $result['lines'][] = sprintf($this->Translate('The bridge has version %s and can be updated to version %s.'), ($detect['version'] !== '') ? $current : '?', self::BRIDGE_VERSION);
+            }
             return $result;
         }
         if ($detect['kind'] !== 'legacy') {
@@ -679,13 +688,14 @@ class MessageManager extends IPSModuleStrict
     /**
      * Shows the result of the check in a popup and enables the matching buttons.
      *
-     * @param array{ok: bool, test: bool, lines: string[]} $check Result of CheckLegacyScript
+     * @param array{ok: bool, update: bool, test: bool, lines: string[]} $check Result of CheckLegacyScript
      *
      * @return void
      */
     private function ShowLegacyCheck(array $check): void
     {
-        $this->UpdateFormField('LegacyTakeOver', 'enabled', $check['ok']);
+        $this->UpdateFormField('LegacyTakeOver', 'caption', $this->Translate($check['update'] ? 'Update' : 'Take over'));
+        $this->UpdateFormField('LegacyTakeOver', 'enabled', $check['ok'] || $check['update']);
         $this->UpdateFormField('LegacyTest', 'enabled', $check['test']);
         $this->EchoMessage(implode("\n", $check['lines']));
     }
@@ -700,6 +710,10 @@ class MessageManager extends IPSModuleStrict
     private function TakeOverLegacyScript(int $scriptID): void
     {
         $check = $this->CheckLegacyScript($scriptID);
+        if ($check['update']) {
+            $this->UpdateBridge($scriptID);
+            return;
+        }
         if (!$check['ok']) {
             $check['lines'][] = $this->Translate('The script cannot be taken over.');
             $this->ShowLegacyCheck($check);
@@ -747,6 +761,32 @@ class MessageManager extends IPSModuleStrict
         $this->UpdateFormField('LegacyTakeOver', 'enabled', false);
         $this->UpdateFormField('LegacyTest', 'enabled', true);
         $this->EchoMessage($summary . "\n\n" . $this->LegacyCleanup($scriptID, $check['hooks']));
+    }
+
+    /**
+     * Replaces an outdated bridge to this instance by the current one (messages and numbers are not touched).
+     *
+     * @param int $scriptID Script ID
+     *
+     * @return void
+     */
+    private function UpdateBridge(int $scriptID): void
+    {
+        $old = (string) IPS_GetScriptContent($scriptID);
+        $bridge = MessageList::Bridge($this->InstanceID, $this->BridgeVersion());
+        if ((@IPS_SetScriptContent($scriptID, $bridge) !== true) || (IPS_GetScriptContent($scriptID) !== $bridge)) {
+            $restored = (IPS_GetScriptContent($scriptID) === $old)
+                || ((@IPS_SetScriptContent($scriptID, $old) === true) && (IPS_GetScriptContent($scriptID) === $old));
+            $this->LogMessage('Could not update the bridge in script #' . $scriptID . ($restored ? '' : ', restoring it failed as well'), KL_ERROR);
+            $this->EchoMessage($restored
+                ? $this->Translate('The content of the script could not be replaced, it remains unchanged.')
+                : $this->Translate('The content of the script could not be replaced and the former content could not be restored. Please restore the script from your backup.'));
+            return;
+        }
+        $this->LogMessage('Bridge in script #' . $scriptID . ' updated to version ' . $this->BridgeVersion(), KL_NOTIFY);
+        $this->UpdateFormField('LegacyTakeOver', 'enabled', false);
+        $this->UpdateFormField('LegacyTest', 'enabled', true);
+        $this->EchoMessage(sprintf($this->Translate('Done: the bridge now has version %s.'), self::BRIDGE_VERSION));
     }
 
     /**
@@ -900,11 +940,83 @@ class MessageManager extends IPSModuleStrict
         }
         $this->SetTimerInterval('CleanupTimer', ($messages === []) ? 0 : MessageList::NextDue($messages, time(), $this->MaxAge()) * 1000);
         $this->UpdateVisualizationValue($this->GetFullUpdateMessage());
+        $sent = [];
         foreach (array_unique($pushes) as $number) {
             if (isset($messages[$number]) && (($messages[$number]['push'] ?? false) === true)) {
-                $this->Push($messages[$number]);
+                $notification = $this->Push($messages[$number]);
+                if ($notification > 0) {
+                    $sent[$number] = $notification;
+                }
             }
         }
+        if ($sent !== []) {
+            $this->KeepNotifications($sent);
+        }
+    }
+
+    /**
+     * Keeps the IDs of the sent notifications at their messages, so they can be deleted together.
+     *
+     * @param array<int, int> $sent Message number => notification ID
+     *
+     * @return void
+     */
+    private function KeepNotifications(array $sent): void
+    {
+        $visu = $this->ReadPropertyInteger('InstanceVisualization');
+        $state = $this->Modify(function (array $messages, int $lastNumber) use ($sent, $visu): array
+        {
+            $gone = [];
+            foreach ($sent as $number => $notification) {
+                if (isset($messages[$number])) {
+                    $messages[$number]['notification'] = $notification;
+                    $messages[$number]['visu'] = $visu;
+                } else {
+                    $gone[] = $notification;
+                }
+            }
+            return [$messages, $lastNumber, $gone];
+        });
+        if ($state === null) {
+            return;
+        }
+        // Message removed while its notification was being sent
+        if ($this->RemovesNotifications()) {
+            foreach ($state['result'] as $notification) {
+                $this->DeleteNotification($visu, $notification);
+            }
+        }
+        $this->Publish($state['messages'], $state['woken']);
+    }
+
+    /**
+     * Checks if notifications are deleted together with their message.
+     *
+     * @return bool Switched on and supported by the system (the function is not documented)
+     */
+    private function RemovesNotifications(): bool
+    {
+        return $this->ReadPropertyBoolean('RemoveNotification') && function_exists('VISU_DeleteNotification');
+    }
+
+    /**
+     * Deletes a notification in the visualization and on the devices.
+     *
+     * @param int $visu         Instance ID of the tile visualization
+     * @param int $notification Notification ID
+     *
+     * @return void
+     */
+    private function DeleteNotification(int $visu, int $notification): void
+    {
+        if (!$this->IsTileVisu($visu)) {
+            $this->LogDebug(__FUNCTION__, 'No tile visualization: ' . $visu);
+            return;
+        }
+        // No log entry on failure: the user may have deleted the notification already
+        // @phpstan-ignore function.notFound
+        $deleted = @VISU_DeleteNotification($visu, $notification);
+        $this->LogDebug(__FUNCTION__, $notification . ' => ' . ($deleted ? 'deleted' : 'not found'));
     }
 
     /**
@@ -912,23 +1024,25 @@ class MessageManager extends IPSModuleStrict
      *
      * @param array<string, mixed> $message Message
      *
-     * @return void
+     * @return int Notification ID, 0 if not sent
      */
-    private function Push(array $message): void
+    private function Push(array $message): int
     {
         $visu = $this->ReadPropertyInteger('InstanceVisualization');
         if (!$this->IsTileVisu($visu)) {
             $this->LogDebug(__FUNCTION__, 'No tile visualization selected');
-            return;
+            return 0;
         }
         $type = (string) $message['type'];
         $title = $this->Translate(self::TYPE_INFO[$type][2] ?? 'Info') . ':';
         $icon = MessageList::IconName((string) $message['image']);
         $target = $this->IsObject((int) $message['open']) ? (int) $message['open'] : 0;
         // @phpstan-ignore function.notFound
-        if (@VISU_PostNotificationEx($visu, $title, MessageList::PlainText((string) $message['text']), $icon, $this->ReadPropertyString('NotificationSound'), $target) === false) {
+        $notification = @VISU_PostNotificationEx($visu, $title, MessageList::PlainText((string) $message['text']), $icon, $this->ReadPropertyString('NotificationSound'), $target);
+        if ($notification === false) {
             $this->LogMessage('Could not send push notification: ' . $message['text'], KL_WARNING);
         }
+        return (int) $notification;
     }
 
     /**
@@ -944,6 +1058,7 @@ class MessageManager extends IPSModuleStrict
 
     /**
      * Reads, cleans up, changes and writes the messages inside the semaphore of the instance.
+     * Notifications of removed or snoozed messages are deleted afterwards (property RemoveNotification).
      *
      * @param callable $change fn(array $messages, int $lastNumber): array{0: array, 1: int, 2: mixed}
      *
@@ -956,19 +1071,27 @@ class MessageManager extends IPSModuleStrict
             $this->LogMessage('Could not change messages: semaphore timeout', KL_ERROR);
             return null;
         }
+        $notifications = [];
         try {
             $messages = MessageList::Decode($this->ReadAttributeString('Messages'));
+            $before = $messages;
             $lastNumber = $this->ReadAttributeInteger('LastNumber');
             $cleanup = MessageList::Cleanup($messages, time(), $this->MaxAge(), fn (int $id): bool => IPS_InstanceExists($id));
             if ($cleanup['removed'] !== []) {
                 $this->LogDebug(__FUNCTION__, 'Removed: ' . implode(', ', $cleanup['removed']));
             }
             [$messages, $newNumber, $result] = $change($cleanup['messages'], $lastNumber);
+            if ($this->RemovesNotifications()) {
+                ['messages' => $messages, 'notifications' => $notifications] = MessageList::DetachNotifications($before, $messages);
+            }
             $this->WriteAttributeString('Messages', MessageList::Encode($messages));
             // The counter only ever grows, so stored numbers of callers never hit a foreign message
             $this->WriteAttributeInteger('LastNumber', max($lastNumber, $newNumber));
         } finally {
             IPS_SemaphoreLeave($lock);
+        }
+        foreach ($notifications as $notification => $visu) {
+            $this->DeleteNotification($visu, $notification);
         }
         return ['result' => $result, 'messages' => $messages, 'woken' => array_values(array_intersect($cleanup['woken'], array_keys($messages)))];
     }
@@ -1132,6 +1255,7 @@ class MessageManager extends IPSModuleStrict
     private function GetFullUpdateMessage(): string
     {
         $messages = $this->ReadMessages();
+        $removes = $this->RemovesNotifications();
         $list = [];
         foreach (MessageList::Sort($messages, $this->ReadPropertyBoolean('SortByPriority'), $this->ReadPropertyBoolean('NewestFirst')) as $number) {
             $message = $messages[$number];
@@ -1155,6 +1279,7 @@ class MessageManager extends IPSModuleStrict
                 'src'    => ($source > 0) ? IPS_GetName($source) : '',
                 'ok'     => ($message['removable'] ?? false) === true,
                 'snooze' => (int) ($message['snooze'] ?? 0),
+                'both'   => $removes && ((int) ($message['notification'] ?? 0) > 0),
             ];
         }
         $snooze = [];

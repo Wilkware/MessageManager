@@ -18,6 +18,22 @@ function WWXVT_GetColors(int $InstanceID): string
     return (string) ($GLOBALS['wwxvtColors'] ?? '');
 }
 
+if (!function_exists('VISU_DeleteNotification')) {
+    /**
+     * Stand-in for the function of the tile visualization (missing in the stubs), records the calls.
+     *
+     * @param int $InstanceID     Instance ID
+     * @param int $NotificationID Notification ID
+     *
+     * @return bool Deleted
+     */
+    function VISU_DeleteNotification(int $InstanceID, int $NotificationID): bool
+    {
+        $GLOBALS['deletedNotifications'][] = [$InstanceID, $NotificationID];
+        return true;
+    }
+}
+
 /**
  * Tests the public functions of the Message Manager in the kernel of the stubs.
  */
@@ -344,7 +360,7 @@ class MessageManagerTest extends TestCase
         $detect = Wilkware\MessageManager\MessageList::DetectScript(IPS_GetScriptContent($script));
         $this->assertSame('bridge', $detect['kind']);
         $this->assertSame($id, $detect['instance']);
-        $this->assertStringStartsWith('9.0.', $detect['version']);
+        $this->assertStringStartsWith('9.1.', $detect['version']);
         $messages = json_decode(WWXMM_ListMessages($id, ''), true);
         $this->assertSame([1, 9440], array_map('intval', array_keys($messages)), 'Own number wins, expired skipped');
         $this->assertSame('Own message', $messages[1]['text']);
@@ -359,6 +375,35 @@ class MessageManagerTest extends TestCase
         $foreign = $this->LegacyScript('<?php echo 1;', '{}', 0);
         IPS_RequestAction($id, 'LegacyTakeOver', $foreign);
         $this->assertSame('<?php echo 1;', IPS_GetScriptContent($foreign));
+    }
+
+    /**
+     * An outdated bridge to this instance is replaced, others stay untouched; messages are kept.
+     *
+     * @return void
+     */
+    public function testUpdateBridge(): void
+    {
+        $id = IPS_CreateInstance($this->module);
+        $number = WWXMM_AddMessage($id, 'Stays', 'info', '');
+        $bridge = fn (int $instance, string $version): string => Wilkware\MessageManager\MessageList::Bridge($instance, $version);
+        $script = IPS_CreateScript(0);
+        IPS_SetScriptContent($script, str_replace(", 'notification'", '', $bridge($id, '9.0.20261222')));
+
+        IPS_RequestAction($id, 'LegacyCheck', $script);
+        $this->assertStringNotContainsString("'notification'", IPS_GetScriptContent($script), 'Check reads only');
+        IPS_RequestAction($id, 'LegacyTakeOver', $script);
+        $this->assertStringContainsString("'notification'", IPS_GetScriptContent($script));
+        $this->assertStringContainsString('# Version:  9.1.', IPS_GetScriptContent($script));
+        $this->assertSame($id, Wilkware\MessageManager\MessageList::DetectScript(IPS_GetScriptContent($script))['instance']);
+        $this->assertSame([$number], array_map('intval', array_keys(json_decode(WWXMM_ListMessages($id, ''), true))));
+
+        // Current version (any build) and bridges of another instance
+        foreach ([$bridge($id, '9.1.1'), $bridge($id + 1, '9.0.1')] as $content) {
+            IPS_SetScriptContent($script, $content);
+            IPS_RequestAction($id, 'LegacyTakeOver', $script);
+            $this->assertSame($content, IPS_GetScriptContent($script));
+        }
     }
 
     /**
@@ -421,6 +466,69 @@ class MessageManagerTest extends TestCase
         $GLOBALS['wwxvtColors'] = 'broken';
         $this->assertNull($colors(), 'Invalid JSON');
         unset($GLOBALS['wwxvtColors']);
+    }
+
+    /**
+     * The notification is deleted together with its message (confirm, remove, snooze), only if switched on.
+     *
+     * @return void
+     */
+    public function testRemoveNotification(): void
+    {
+        $visu = $this->TileVisu();
+        $id = IPS_CreateInstance($this->module);
+        IPS_SetProperty($id, 'InstanceVisualization', $visu);
+        IPS_ApplyChanges($id);
+        $tile = IPS\InstanceManager::getInstanceInterface($id);
+        $deleted = function (): array
+        {
+            $calls = $GLOBALS['deletedNotifications'] ?? [];
+            $GLOBALS['deletedNotifications'] = [];
+            return $calls;
+        };
+        $deleted();
+
+        $first = WWXMM_AddMessage($id, 'Confirm', 'warn', '{"push":true,"removable":true}');
+        $second = WWXMM_AddMessage($id, 'Remove', 'warn', '{"push":true}');
+        $third = WWXMM_AddMessage($id, 'Snooze', 'warn', '{"push":true}');
+        $plain = WWXMM_AddMessage($id, 'Without push', 'warn', '{"removable":true}');
+        $own = WWXMM_AddMessage($id, 'Own', 'warn', '{"notification":4711,"push":true}');
+        $this->assertSame([1, 2, 3, 0, 4711], array_map(fn (int $n): int => $this->Message($id, $n)['notification'], [$first, $second, $third, $plain, $own]));
+        $both = array_column($this->TileData($id)['messages'], 'both', 'n');
+        ksort($both);
+        $this->assertSame([$first => true, $second => true, $third => true, $plain => false, $own => true], $both, 'Double check mark');
+        $this->assertSame([], $deleted());
+
+        $tile->RequestAction('Confirm', $first);
+        $this->assertSame([[$visu, 1]], $deleted());
+        WWXMM_RemoveMessages($id, '{"number":' . $second . '}');
+        $this->assertSame([[$visu, 2]], $deleted());
+        $tile->RequestAction('Snooze', (string) json_encode(['number' => $third, 'index' => 0]));
+        $this->assertSame([[$visu, 3]], $deleted());
+        $this->assertSame(0, $this->Message($id, $third)['notification']);
+        $tile->RequestAction('Confirm', $plain);
+        $this->assertSame([], $deleted(), 'No notification');
+        WWXMM_RemoveMessages($id, '{"all":true}');
+        $this->assertSame([[$visu, 4711]], $deleted(), 'Sent by the caller');
+
+        IPS_SetProperty($id, 'RemoveNotification', false);
+        IPS_ApplyChanges($id);
+        $off = WWXMM_AddMessage($id, 'Off', 'warn', '{"push":true,"removable":true}');
+        $this->assertFalse($this->TileData($id)['messages'][0]['both']);
+        $tile->RequestAction('Confirm', $off);
+        $this->assertSame([], $deleted(), 'Switched off');
+    }
+
+    /**
+     * Creates a tile visualization of the stubs.
+     *
+     * @return int Instance ID
+     */
+    private function TileVisu(): int
+    {
+        $folder = getenv('IPS_STUBS_PATH') . '/CoreStubs/Tile Visualization';
+        IPS\ModuleLoader::loadSingleModule($folder, '{00000000-0000-0000-0000-000000000000}');
+        return IPS_CreateInstance(json_decode((string) file_get_contents($folder . '/module.json'), true)['id']);
     }
 
     /**

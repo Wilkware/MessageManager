@@ -234,6 +234,16 @@
                     "type": "Label",
                     "caption": "Push notifications are only sent for messages added with the option push (and again when a snoozed message comes back).",
                     "italic": true
+                },
+                {
+                    "type": "CheckBox",
+                    "name": "RemoveNotification",
+                    "caption": "Delete the notification together with the message"
+                },
+                {
+                    "type": "Label",
+                    "caption": "Applies when a message is confirmed, removed, expired or snoozed. The tile shows a double check mark for these messages.",
+                    "italic": true
                 }
             ]
         },

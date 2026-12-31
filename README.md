@@ -3,11 +3,13 @@
 [![Home](https://img.shields.io/badge/Home-wilkware.de-0b1830.svg?style=flat-square)](https://wilkware.de/module/meldungsmanager/)
 [![Version](https://img.shields.io/badge/Symcon-PHP--Modul-red.svg?style=flat-square)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
 [![Product](https://img.shields.io/badge/Symcon%20Version-9.1-blue.svg?style=flat-square)](https://www.symcon.de/produkt/)
-[![Version](https://img.shields.io/badge/Modul%20Version-1.1-orange.svg?style=flat-square)](https://github.com/Wilkware/MessageManager)
+[![Version](https://img.shields.io/badge/Modul%20Version-1.2-orange.svg?style=flat-square)](https://github.com/Wilkware/MessageManager)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg?style=flat-square)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 [![Actions](https://img.shields.io/github/actions/workflow/status/wilkware/MessageManager/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Wilkware/MessageManager/actions)
 
 Sammelt Meldungen aus Skripten und Modulen und zeigt sie in einer Kachel der Visualisierung an.
+
+![Meldungsmanager: Kachel dunkel und hell](imgs/message-manager.png)
 
 ## Inhaltsverzeichnis
 
@@ -29,7 +31,7 @@ Sammelt Meldungen aus Skripten und Modulen und zeigt sie in einer Kachel der Vis
 * Eigene Kachel (HTML-SDK) mit Typ-Filter, Bestätigen samt „Rückgängig“ und kleiner Ansicht für 1×1-Kacheln
 * „Neu seit dem letzten Blick“: Punkt an Meldungen, die auf diesem Gerät noch nicht angesehen wurden
 * „Später“: Meldungen bis zu einer wählbaren Zeit zurückstellen, je Typ einstellbar
-* Push-Nachricht an eine Kachel-Visualisierung
+* Push-Nachricht an eine Kachel-Visualisierung, auf Wunsch wird sie zusammen mit der Meldung gelöscht
 * Statusvariablen für Anzahl und wichtigsten Typ, z. B. als Auslöser für Leuchten oder Displays
 * Meldungsnummern beginnen nie neu, gespeicherte Nummern treffen keine fremde Meldung
 * Übernahme des bisherigen Meldungsskripts: Meldungen samt Nummern übernehmen, das Skript leitet danach als Brücke an das Modul weiter
@@ -69,6 +71,7 @@ Name                                | Beschreibung
 ------------------------------------|--------------------------------------------
 Visualisierungs-Instanz             | Kachel-Visualisierung, an welche die Push-Nachrichten gesendet werden sollen; leer = keine Push-Nachrichten
 Ton der Benachrichtigung            | Ton der Push-Nachricht (Standard: buzzer)
+Benachrichtigung zusammen mit der Meldung löschen | Wird eine Meldung bestätigt, gelöscht, zurückgestellt oder läuft sie ab, verschwindet auch ihre Push-Nachricht (Standard: an)
 
 > ✨ Visualisierung ...
 
@@ -106,6 +109,7 @@ Name                                | Beschreibung
 Skript                              | Das bisherige Meldungsskript (auch Kopien unter anderem Namen); erkannt wird es am Inhalt
 Prüfen                              | Liest nur und zeigt das Ergebnis im Popup: Version, Anzahl Meldungen (ggf. wie viele davon schon abgelaufen sind), nächste Meldungsnummer, WebHook
 Übernehmen                          | Nach Rückfrage: übernimmt die Meldungen samt Nummern und ersetzt den Skriptinhalt durch eine Brücke zu dieser Instanz
+Aktualisieren                       | Erscheint statt „Übernehmen“, wenn das Skript eine ältere Brücke zu dieser Instanz enthält: ersetzt sie durch die aktuelle Fassung; Meldungen und Nummern bleiben unverändert
 Testen                              | Legt über das Skript eine Testmeldung an und löscht sie wieder über ihre Nummer
 
 Bei der Übernahme gilt:
@@ -144,6 +148,7 @@ Die Kachel zeigt die aktuellen Meldungen, sortiert nach den Einstellungen unter 
 * **Liste:** je Meldung Symbol, Text, Typ, Alter und ggf. Anzahl (×n), Ablaufzeit oder „auto“ für nicht quittierbare Meldungen.
 * **Filterleiste:** Typen mit Anzahl; der gewählte Filter wird pro Gerät gemerkt.
 * **Bestätigen (✓):** entfernt eine quittierbare Meldung; einige Sekunden lang lässt sich das rückgängig machen.
+* **Doppelter Haken:** zur Meldung gehört eine Push-Nachricht, die beim Bestätigen mit gelöscht wird.
 * **Neu (Punkt):** Meldungen, die seit dem letzten Blick dazugekommen sind; gemerkt wird das pro Gerät, nicht pro Person. Antippen einer Meldung entfernt ihren Punkt, „2 neu“ in der Fußzeile alle; die Meldungen bleiben. Je nach Einstellung verschwinden sie auch beim Verlassen der Kachel. Eine Aktualisierung per Schlüssel zählt nicht als neu.
 * **Später (🕒):** für die unter „Visualisierung“ gewählten Typen – stellt die Meldung bis zur gewählten Zeit zurück. Ob der Uhr-Knopf immer, je nach Breite oder erst nach Antippen der Meldung erscheint, ist dort ebenfalls einstellbar.
 * **Zurückgestellt:** die Fußzeile zeigt die Anzahl; dort lassen sich die Meldungen ansehen und vorzeitig zurückholen.
@@ -173,6 +178,7 @@ Option      | Bedeutung
 `push`      | `true` = zusätzlich Push-Nachricht an die Kachel-Visualisierung
 `source`    | Instanz-ID des Absenders; Meldungen gelöschter Instanzen werden entfernt
 `count`     | `true` = bei Wiederholung hochzählen (nur mit `key`)
+`notification` | ID einer selbst gesendeten Push-Nachricht (Rückgabewert von `VISU_PostNotificationEx`), die zusammen mit der Meldung gelöscht werden soll; `push` sendet dann beim Anlegen keine zweite. Gesendet an die im Modul gewählte Visualisierung
 
 __Beispiel__:
 
@@ -180,6 +186,13 @@ __Beispiel__:
 WWXMM_AddMessage(12345, '3 Batterien schwach', 'warn', json_encode([
     'key' => 'battery', 'image' => 'battery-low', 'removable' => true, 'open' => 37909, 'push' => true,
 ]));
+```
+
+__Beispiel__ mit eigener Push-Nachricht (Titel und Ton frei wählbar):
+
+```php
+$push = VISU_PostNotificationEx(23456, 'Postbote', '... war da!', 'envelopes-bulk', 'bell', 0);
+WWXMM_AddMessage(12345, 'Der Postbote war da!', 'event', json_encode(['removable' => true, 'notification' => $push]));
 ```
 
 ```php
@@ -214,9 +227,16 @@ $nummer = IPS_RunScriptWaitEx(ObjektID, ['action' => 'add', 'text' => 'Test', 't
 IPS_RunScriptWaitEx(ObjektID, ['action' => 'remove', 'number' => $nummer]);
 ```
 
-Aktionen: `add`, `remove` (`number`, `key` oder `type`), `clear`, `count` (optional `key` oder `type`), `status`, `render` sowie `removeType` und `removeAll` aus Skript-Versionen bis 7. Die Typ-Zahlen 0–4 gehen weiterhin.
+Aktionen: `add`, `remove` (`number`, `key` oder `type`), `clear`, `count` (optional `key` oder `type`), `status`, `render` sowie `removeType` und `removeAll` aus Skript-Versionen bis 7. Die Typ-Zahlen 0–4 gehen weiterhin.  
+Die Option `notification` reicht die Brücke ab Version 9.1 weiter (Version steht im Kopf des Skripts); eine ältere Brücke lässt sich im Aktionsbereich unter „Bisheriges Skript übernehmen“ aktualisieren.
 
 ### 9. Versionshistorie
+
+v1.2.20261231
+
+* _NEU_: Push-Nachricht wird zusammen mit der Meldung gelöscht (abschaltbar), die Kachel zeigt dafür einen doppelten Haken
+* _NEU_: Option `notification` für selbst gesendete Push-Nachrichten
+* _NEU_: Ältere Brücken lassen sich im Aktionsbereich aktualisieren (Brücke jetzt Version 9.1)
 
 v1.1.20261229
 

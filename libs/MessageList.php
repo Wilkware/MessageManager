@@ -80,7 +80,7 @@ final class MessageList
     public const MAX_INTERVAL = 86400;
 
     /** Allowed fields of the options */
-    private const OPTION_FIELDS = ['key', 'expires', 'removable', 'image', 'open', 'push', 'source', 'count'];
+    private const OPTION_FIELDS = ['key', 'expires', 'removable', 'image', 'open', 'push', 'source', 'count', 'notification'];
 
     /** Content of the bridge script which replaces the former script ({VERSION}, {INSTANCE} are filled in) */
     private const BRIDGE = <<<'BRIDGE'
@@ -117,7 +117,7 @@ final class MessageList
         $result = 0;
         switch ($_IPS['action'] ?? '') {
             case 'add':
-                $options = array_intersect_key($_IPS, array_flip(['key', 'expires', 'removable', 'image', 'open', 'push', 'source', 'count']));
+                $options = array_intersect_key($_IPS, array_flip(['key', 'expires', 'removable', 'image', 'open', 'push', 'source', 'count', 'notification']));
                 $result = WWXMM_AddMessage($mmID, (string) ($_IPS['text'] ?? ''), (string) ($_IPS['type'] ?? 'info'), (string) json_encode($options));
                 break;
             case 'remove':
@@ -253,7 +253,7 @@ final class MessageList
      */
     public static function ParseOptions(string $json, int $now): array
     {
-        $options = ['key' => '', 'expires' => 0, 'removable' => false, 'image' => self::DEFAULT_IMAGE, 'open' => 0, 'push' => false, 'source' => 0, 'count' => false];
+        $options = ['key' => '', 'expires' => 0, 'removable' => false, 'image' => self::DEFAULT_IMAGE, 'open' => 0, 'push' => false, 'source' => 0, 'count' => false, 'notification' => 0];
         $errors = [];
         if (trim($json) === '') {
             return [$options, $errors];
@@ -277,6 +277,7 @@ final class MessageList
                 case 'expires':
                 case 'open':
                 case 'source':
+                case 'notification':
                     if (is_int($value) || (is_string($value) && preg_match('/^-?\d+$/', trim($value)))) {
                         $options[$field] = (int) $value;
                     }
@@ -330,20 +331,24 @@ final class MessageList
         if ($type === 'error') {
             $snooze = 0;
         }
+        // Notification the caller has sent itself (an update without one keeps the known one)
+        $notification = max(0, (int) ($options['notification'] ?? 0));
         $messages[$number] = [
-            'timestamp' => $now,
-            'text'      => $text,
-            'type'      => $type,
-            'expires'   => (int) $options['expires'],
-            'removable' => (bool) $options['removable'],
-            'image'     => (string) $options['image'],
-            'open'      => (int) $options['open'],
-            'key'       => (string) $options['key'],
-            'source'    => (int) $options['source'],
-            'count'     => $repeat ? ((int) ($old['count'] ?? 1)) + 1 : 1,
-            'first'     => $repeat ? (int) ($old['first'] ?? $old['timestamp'] ?? $now) : $now,
-            'push'      => $isNew ? (bool) $options['push'] : ((bool) ($old['push'] ?? false) || (bool) $options['push']),
-            'snooze'    => $snooze,
+            'timestamp'    => $now,
+            'text'         => $text,
+            'type'         => $type,
+            'expires'      => (int) $options['expires'],
+            'removable'    => (bool) $options['removable'],
+            'image'        => (string) $options['image'],
+            'open'         => (int) $options['open'],
+            'key'          => (string) $options['key'],
+            'source'       => (int) $options['source'],
+            'count'        => $repeat ? ((int) ($old['count'] ?? 1)) + 1 : 1,
+            'first'        => $repeat ? (int) ($old['first'] ?? $old['timestamp'] ?? $now) : $now,
+            'push'         => $isNew ? (bool) $options['push'] : ((bool) ($old['push'] ?? false) || (bool) $options['push']),
+            'snooze'       => $snooze,
+            'notification' => ($notification > 0) ? $notification : (int) ($old['notification'] ?? 0),
+            'visu'         => ($notification > 0) ? (int) ($options['visu'] ?? 0) : (int) ($old['visu'] ?? 0),
         ];
         $dropped = [];
         while (($maxMessages > 0) && (count($messages) > $maxMessages)) {
@@ -357,7 +362,7 @@ final class MessageList
             'lastNumber' => $lastNumber,
             'number'     => $added ? $number : 0,
             'isNew'      => $isNew,
-            'push'       => $added && $isNew && ($options['push'] === true),
+            'push'       => $added && $isNew && ($options['push'] === true) && ($notification === 0),
             'dropped'    => $dropped,
         ];
     }
@@ -675,6 +680,35 @@ final class MessageList
         }
         $messages[$number]['snooze'] = 0;
         return $messages;
+    }
+
+    /**
+     * Finds the notifications which are done after a change: message removed or just snoozed, notification replaced.
+     *
+     * @param array<int, array<string, mixed>> $before Messages before the change
+     * @param array<int, array<string, mixed>> $after  Messages after the change
+     *
+     * @return array{messages: array<int, array<string, mixed>>, notifications: array<int, int>} Messages after the change and notification ID => visualization ID
+     */
+    public static function DetachNotifications(array $before, array $after): array
+    {
+        $notifications = [];
+        foreach ($before as $number => $message) {
+            $notification = (int) ($message['notification'] ?? 0);
+            if ($notification <= 0) {
+                continue;
+            }
+            $same = (int) ($after[$number]['notification'] ?? 0) === $notification;
+            $snoozed = ((int) ($message['snooze'] ?? 0) === 0) && ((int) ($after[$number]['snooze'] ?? 0) > 0);
+            if ($same && !$snoozed) {
+                continue;
+            }
+            $notifications[$notification] = (int) ($message['visu'] ?? 0);
+            if ($same) {
+                $after[$number]['notification'] = 0;
+            }
+        }
+        return ['messages' => $after, 'notifications' => $notifications];
     }
 
     /**

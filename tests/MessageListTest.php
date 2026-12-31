@@ -58,7 +58,7 @@ class MessageListTest extends TestCase
     public function testOptions(): void
     {
         [$options, $errors] = MessageList::ParseOptions('', $this->now);
-        $this->assertSame(['key' => '', 'expires' => 0, 'removable' => false, 'image' => 'message', 'open' => 0, 'push' => false, 'source' => 0, 'count' => false], $options);
+        $this->assertSame(['key' => '', 'expires' => 0, 'removable' => false, 'image' => 'message', 'open' => 0, 'push' => false, 'source' => 0, 'count' => false, 'notification' => 0], $options);
         $this->assertSame([], $errors);
 
         [$options, $errors] = MessageList::ParseOptions((string) json_encode([
@@ -510,6 +510,49 @@ class MessageListTest extends TestCase
         $this->assertSame([], MessageList::Decode('broken'));
         $messages = [7 => $this->Message('info', 0), 3 => $this->Message('task', 0)];
         $this->assertSame([3, 7], array_keys(MessageList::Decode(MessageList::Encode($messages))));
+    }
+
+    /**
+     * Notifications are done when the message is removed or just snoozed or gets another notification.
+     *
+     * @return void
+     */
+    public function testDetachNotifications(): void
+    {
+        $before = [
+            1 => ['snooze' => 0, 'notification' => 11, 'visu' => 5],
+            2 => ['snooze' => 0, 'notification' => 12, 'visu' => 5],
+            3 => ['snooze' => 0, 'notification' => 13, 'visu' => 5],
+            4 => ['snooze' => 0, 'notification' => 14, 'visu' => 5],
+            5 => ['snooze' => 0],
+            6 => ['snooze' => 99, 'notification' => 16, 'visu' => 5],
+        ];
+        $after = $before;
+        unset($after[1], $after[5]);
+        $after[2]['snooze'] = 99;
+        $after[3]['notification'] = 23;
+        $result = MessageList::DetachNotifications($before, $after);
+        $this->assertSame([11 => 5, 12 => 5, 13 => 5], $result['notifications'], 'Removed, snoozed, replaced');
+        $this->assertSame(0, $result['messages'][2]['notification'], 'Snoozed message has none any more');
+        $this->assertSame(23, $result['messages'][3]['notification']);
+        $this->assertSame(14, $result['messages'][4]['notification'], 'Unchanged');
+        $this->assertSame(16, $result['messages'][6]['notification'], 'Sent while snoozed');
+    }
+
+    /**
+     * Notification sent by the caller: no own push, an update without one keeps it.
+     *
+     * @return void
+     */
+    public function testOwnNotification(): void
+    {
+        $first = $this->Add([], 0, 'Mail', 'event', ['key' => 'mail', 'push' => true, 'notification' => 77]);
+        $this->assertFalse($first['push'], 'No second notification');
+        $this->assertSame(77, $first['messages'][1]['notification']);
+        $update = $this->Add($first['messages'], 1, 'Mail again', 'event', ['key' => 'mail']);
+        $this->assertSame(77, $update['messages'][1]['notification']);
+        [$options] = MessageList::ParseOptions('{"notification":false}', $this->now);
+        $this->assertSame(0, $options['notification'], 'Sending failed');
     }
 
     /**
